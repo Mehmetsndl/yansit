@@ -45,7 +45,7 @@ Arkadaşına ekran göstermek, PC'den telefonu kullanmak ya da OBS ile oyun yay�
 
 ### Windows
 1. [Son sürümden](https://github.com/Mehmetsndl/yansit/releases/latest) `Yansit.exe`'yi indir ve boş bir klasöre koy.
-2. Çalıştır. İlk açılışta sol alttaki **scrcpy indir** butonuna bas. Bu bir kere yapılır, yaklaşık 10 MB iner.
+2. Çalıştır. İlk açılışta sol alttaki **scrcpy indir** butonuna bas. Bu bir kere yapılır, yaklaşık 10 MB iner. scrcpy'yi [kendi sayfasından](https://github.com/Genymobile/scrcpy/releases/latest) elle indirdiysen **Dosyadan kur…** butonuyla zip dosyasını seçmen yeterli.
 3. Windows "bilinmeyen yayıncı" uyarısı verirse **Ek bilgi → Yine de çalıştır** de.
 
 ### Linux (Fedora, Ubuntu, Arch…)
@@ -55,7 +55,7 @@ tar xzf Yansit-*-linux-x86_64.tar.gz
 cd Yansit-*-linux-x86_64
 ./install.sh
 ```
-Yansıt artık uygulama menüsünde. Terminalden `yansit` komutuyla da açılır. İlk açılışta sol alttaki **scrcpy indir** butonuna bas; adb de bu paketle birlikte gelir.
+Yansıt artık uygulama menüsünde. Terminalden `yansit` komutuyla da açılır. İlk açılışta sol alttaki **scrcpy indir** butonuna bas; adb de bu paketle birlikte gelir. Elle indirdiğin `scrcpy-linux-x86_64-….tar.gz` dosyasını **Dosyadan kur…** ile de kurabilirsin.
 
 **USB ile bağlanacaksan** (Fedora):
 ```bash

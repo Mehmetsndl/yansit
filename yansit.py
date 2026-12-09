@@ -23,7 +23,9 @@ import threading
 import time
 import urllib.request
 import platform
+import ssl
 import tarfile
+import urllib.error
 import wave
 import webbrowser
 import zipfile
@@ -46,7 +48,7 @@ except ImportError:  # ilk çalıştırmada otomatik kur
         sys.exit("customtkinter kurulamadı. Elle kurun:  python3 -m pip install --user customtkinter segno")
 
 APP_NAME = "Yansıt"
-__version__ = "3.3.0"
+__version__ = "3.3.1"
 VERSION = __version__
 GITHUB_REPO = "Mehmetsndl/yansit"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -85,6 +87,76 @@ if IS_WIN:
 else:
     IC = {"logo": "◩", "conn": "⇄", "settings": "◎", "log": "☰", "phone": "▯", "qr": "▦", "audio": "♪",
           "camera": "◉", "rec": "●", "mic": "♫"}
+
+
+# ----------------------------------------------------------------- ağ (sertifika sorunlarına dayanıklı)
+SCRCPY_REPO = "Genymobile/scrcpy"
+SCRCPY_FALLBACK_TAG = "v5.0.1"      # GitHub'a ulaşılamazsa bilinen son sürüm
+CA_FILES = ("/etc/pki/tls/certs/ca-bundle.crt",                 # Fedora/RHEL
+            "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+            "/etc/ssl/certs/ca-certificates.crt",               # Debian/Ubuntu/Arch
+            "/etc/ssl/cert.pem")                                # macOS/Alpine
+
+
+def _ssl_contexts():
+    """Sırayla denenecek SSL ayarları. Ubuntu'da derlenmiş paket Fedora'da sertifikaları
+    bulamayabilir; o yüzden gömülü (certifi) ve sistem dosyaları da denenir."""
+    yield None
+    try:
+        import certifi
+        yield ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        pass
+    for f in CA_FILES:
+        if os.path.exists(f):
+            try:
+                yield ssl.create_default_context(cafile=f)
+            except Exception:
+                pass
+
+
+def https_open(url, timeout=30, headers=None):
+    req = urllib.request.Request(url, headers={"User-Agent": f"yansit/{VERSION}", **(headers or {})})
+    last = None
+    for ctx in _ssl_contexts():
+        try:
+            return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+        except urllib.error.URLError as e:
+            if "CERTIFICATE_VERIFY_FAILED" in str(e) or isinstance(getattr(e, "reason", None), ssl.SSLError):
+                last = e
+                continue
+            raise
+    raise last
+
+
+def explain_net_error(e):
+    """Ağ hatasını kullanıcıya anlaşılır Türkçe ile anlat."""
+    t = str(e)
+    if "CERTIFICATE_VERIFY_FAILED" in t or "SSL" in t:
+        return "güvenli bağlantı (SSL sertifikası) doğrulanamadı"
+    if isinstance(e, urllib.error.HTTPError):
+        if e.code == 403:
+            return "GitHub isteği reddetti (istek sınırı dolmuş olabilir, biraz sonra dene)"
+        if e.code == 404:
+            return "dosya GitHub'da bulunamadı"
+        return f"GitHub hata verdi ({e.code})"
+    if "timed out" in t or isinstance(e, TimeoutError):
+        return "bağlantı zaman aşımına uğradı"
+    if "getaddrinfo" in t or "Name or service" in t or "nodename" in t or "11001" in t:
+        return "internete bağlanılamadı"
+    return t[:120]
+
+
+def scrcpy_asset_name(tag):
+    """Sürüm etiketinden bu sistem için dosya adı (API'siz yedek yol)."""
+    arch = platform.machine().lower()
+    if IS_WIN:
+        return f"scrcpy-win64-{tag}.zip"
+    if IS_LINUX:
+        return f"scrcpy-linux-x86_64-{tag}.tar.gz"
+    if IS_MAC:
+        return f"scrcpy-macos-{'aarch64' if arch in ('arm64', 'aarch64') else 'x86_64'}-{tag}.tar.gz"
+    return None
 
 
 def default_video_dir():
@@ -857,6 +929,8 @@ class App(ctk.CTk):
         self.btn_dl = self.button(bottom, "scrcpy indir / güncelle", self.download_scrcpy, height=34,
                                   font=self.F(12, "bold"))
         self.btn_dl.pack(fill="x", pady=(8, 0))
+        self.button(bottom, "Dosyadan kur…", self.install_from_file, height=30,
+                    font=self.F(11, "bold")).pack(fill="x", pady=(6, 0))
 
     def _move_indicator(self, key, animate=True):
         btn = self.nav_btns[key]
@@ -1368,10 +1442,8 @@ class App(ctk.CTk):
 
     def _check_update(self):
         try:
-            req = urllib.request.Request(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
-                                         headers={"User-Agent": f"yansit/{VERSION}",
-                                                  "Accept": "application/vnd.github+json"})
-            with urllib.request.urlopen(req, timeout=15) as r:
+            with https_open(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest", 15,
+                            {"Accept": "application/vnd.github+json"}) as r:
                 rel = json.load(r)
             tag = rel.get("tag_name", "")
             if self._ver_tuple(tag) > self._ver_tuple(VERSION):
@@ -1414,52 +1486,123 @@ class App(ctk.CTk):
         self.dl_bar.pack(fill="x", pady=(8, 0), before=self.btn_dl)
         self.bg(self._download_worker)
 
+    def _find_scrcpy_release(self):
+        """(etiket, dosya adı, indirme adresi, boyut) — üç yoldan biriyle."""
+        pat = scrcpy_asset_pattern()
+        try:   # 1) GitHub API
+            with https_open(f"https://api.github.com/repos/{SCRCPY_REPO}/releases/latest", 20,
+                            {"Accept": "application/vnd.github+json"}) as r:
+                rel = json.load(r)
+            asset = next(a for a in rel["assets"] if re.match(pat, a["name"]))
+            return rel["tag_name"], asset["name"], asset["browser_download_url"], asset.get("size") or 0
+        except Exception as e:
+            self.log(f"GitHub API kullanılamadı ({explain_net_error(e)}), sürüm sayfasından bakılıyor...")
+        tag = None
+        try:   # 2) "latest" sayfasının yönlendirdiği adresten etiket
+            with https_open(f"https://github.com/{SCRCPY_REPO}/releases/latest", 20) as r:
+                m = re.search(r"/releases/tag/([^/?#]+)", r.geturl())
+                tag = m.group(1) if m else None
+        except Exception as e:
+            self.log(f"Sürüm sayfası açılamadı ({explain_net_error(e)}).")
+        if not tag:   # 3) bilinen son sürüm
+            tag = SCRCPY_FALLBACK_TAG
+            self.log(f"Son sürüm bulunamadı, bilinen sürüm deneniyor: {tag}")
+        name = scrcpy_asset_name(tag)
+        return tag, name, f"https://github.com/{SCRCPY_REPO}/releases/download/{tag}/{name}", 0
+
     def _download_worker(self):
         try:
-            self.log("GitHub'dan son scrcpy sürümü aranıyor...")
-            hdr = {"User-Agent": f"yansit/{VERSION}"}
-            req = urllib.request.Request("https://api.github.com/repos/Genymobile/scrcpy/releases/latest", headers=hdr)
-            with urllib.request.urlopen(req, timeout=30) as r:
-                rel = json.load(r)
-            pat = scrcpy_asset_pattern()
-            asset = next(a for a in rel["assets"] if re.match(pat, a["name"]))
-            total = asset["size"] or 1
-            self.log(f"İndiriliyor: {asset['name']}")
-            req = urllib.request.Request(asset["browser_download_url"], headers=hdr)
+            self.log("scrcpy indiriliyor...")
+            tag, name, url, total = self._find_scrcpy_release()
+            self.log(f"İndiriliyor: {name}")
             data = bytearray()
-            with urllib.request.urlopen(req, timeout=180) as r:
+            with https_open(url, 180) as r:
+                total = total or int(r.headers.get("Content-Length") or 0) or 1
                 while True:
                     chunk = r.read(65536)
                     if not chunk:
                         break
                     data += chunk
                     self.ui(self.dl_bar.set, min(1.0, len(data) / total))
-            old = find_tool("adb")
-            if old:
-                run([old, "kill-server"], 10)
-            if os.path.isdir(SCRCPY_DIR):
-                shutil.rmtree(SCRCPY_DIR, ignore_errors=True)
-            os.makedirs(SCRCPY_DIR, exist_ok=True)
-            if asset["name"].endswith(".zip"):
-                zipfile.ZipFile(io.BytesIO(bytes(data))).extractall(SCRCPY_DIR)
-            else:
-                with tarfile.open(fileobj=io.BytesIO(bytes(data)), mode="r:gz") as tf:
-                    try:
-                        tf.extractall(SCRCPY_DIR, filter="data")
-                    except TypeError:  # eski Python
-                        tf.extractall(SCRCPY_DIR)
-                for name in ("scrcpy", "adb"):      # çalıştırma izni
-                    path = find_tool(name)
-                    if path and path.startswith(SCRCPY_DIR):
-                        os.chmod(path, 0o755)
-            self.log(f"Kuruldu: {rel['tag_name']} → {SCRCPY_DIR}")
-            self.ui(lambda: (self.sfx.play("success"), self.toast(f"scrcpy {rel['tag_name']} kuruldu", "ok"),
-                             self.check_scrcpy()))
+            self._install_scrcpy_archive(bytes(data), name, tag)
         except Exception as e:
+            why = explain_net_error(e) if isinstance(e, (urllib.error.URLError, OSError)) else str(e)[:120]
             self.log(f"İndirme hatası: {e}")
-            self.ui(lambda: (self.sfx.play("error"), self.toast("İndirme başarısız. Günlük sayfasına bakın.", "err")))
+            self.ui(lambda: (self.sfx.play("error"), self.toast(
+                f"scrcpy indirilemedi: {why}. Elle indirdiysen 'Dosyadan kur' butonunu kullan.", "err")))
         finally:
             self.ui(lambda: (self.dl_bar.pack_forget(), self.btn_dl.configure(state="normal")))
+
+    def install_from_file(self):
+        """Elle indirilmiş scrcpy zip/tar.gz dosyasını kur."""
+        from tkinter import filedialog
+        if self.running:
+            self.toast("Önce yansıtmayı durdurun", "warn")
+            return
+        types = [("scrcpy arşivi", "*.zip *.tar.gz *.tgz"), ("Tüm dosyalar", "*")]
+        path = filedialog.askopenfilename(title="İndirdiğin scrcpy dosyasını seç", filetypes=types,
+                                          initialdir=os.path.expanduser("~/Downloads")
+                                          if os.path.isdir(os.path.expanduser("~/Downloads"))
+                                          else os.path.expanduser("~"))
+        if not path:
+            return
+
+        def w():
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+                m = re.search(r"(v\d+(?:\.\d+)+)", os.path.basename(path))
+                self._install_scrcpy_archive(data, os.path.basename(path), m.group(1) if m else "")
+            except Exception as e:
+                self.log(f"Kurulum hatası: {e}")
+                self.ui(lambda: (self.sfx.play("error"), self.toast(f"Kurulamadı: {str(e)[:100]}", "err")))
+        self.bg(w)
+
+    def _install_scrcpy_archive(self, data, name, tag=""):
+        """Arşivi önce geçici klasöre aç, içinde scrcpy varsa eskisiyle değiştir."""
+        tmp = SCRCPY_DIR + ".yeni"
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.makedirs(tmp, exist_ok=True)
+        if name.lower().endswith(".zip"):
+            zipfile.ZipFile(io.BytesIO(data)).extractall(tmp)
+        else:
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tf:
+                try:
+                    tf.extractall(tmp, filter="data")
+                except TypeError:  # eski Python
+                    tf.extractall(tmp)
+        exe = "scrcpy.exe" if IS_WIN else "scrcpy"
+        if not any(exe in files for _r, _d, files in os.walk(tmp)):
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise RuntimeError(f"Bu dosyada {exe} yok — doğru scrcpy arşivini seçtiğinden emin ol "
+                               f"({scrcpy_asset_name('vX.Y.Z')} gibi)")
+        if not IS_WIN:
+            for root, _d, files in os.walk(tmp):
+                for f in files:
+                    if f in ("scrcpy", "adb"):
+                        os.chmod(os.path.join(root, f), 0o755)
+        # eski sürümü değiştir: adb'yi durdur, tarama bu sırada adb'yi yeniden başlatmasın
+        self._scan_paused = True
+        try:
+            old = find_tool("adb")
+            if old and old.startswith(SCRCPY_DIR):
+                run([old, "kill-server"], 10)
+                time.sleep(1.5)
+            if os.path.isdir(SCRCPY_DIR):
+                bak = SCRCPY_DIR + ".eski"
+                shutil.rmtree(bak, ignore_errors=True)
+                try:
+                    os.replace(SCRCPY_DIR, bak)
+                except OSError:
+                    time.sleep(2)            # Windows: dosya kilitliyse bir kez daha dene
+                    os.replace(SCRCPY_DIR, bak)
+                shutil.rmtree(bak, ignore_errors=True)
+            os.replace(tmp, SCRCPY_DIR)
+        finally:
+            self._scan_paused = False
+        ver = tag or "scrcpy"
+        self.log(f"Kuruldu: {ver} → {SCRCPY_DIR}")
+        self.ui(lambda: (self.sfx.play("success"), self.toast(f"scrcpy {ver} kuruldu", "ok"), self.check_scrcpy()))
 
     # ================= adb / tarama
     def adb(self):
@@ -1478,6 +1621,10 @@ class App(ctk.CTk):
         if rc != 0 or "error" in out.lower() or "unavailable" in out.lower():
             self.log("Uyarı: ağ taraması kullanılamıyor (" + out + "). Elle bağlanmayı kullanın.")
         while True:
+            if getattr(self, "_scan_paused", False):
+                time.sleep(1)
+                continue
+            adb = find_tool("adb") or adb      # yeni kurulan scrcpy'nin adb'si
             try:
                 self._refresh_devices(adb)
                 self._refresh_network(adb)

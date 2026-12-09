@@ -6,6 +6,20 @@ sürüm numaraları [Anlamsal Sürümleme](https://semver.org/lang/tr/) kurallar
 
 ## [Yayınlanmamış]
 
+## [3.3.1] - 2026-12-09
+### Düzeltildi
+- **"scrcpy indir" butonu çalışmıyordu.**
+  - Linux paketi Fedora'da SSL sertifikalarını bulamıyordu: artık gömülü sertifika listesi (certifi) ve
+    Fedora/Ubuntu/Arch sistem sertifikaları da deneniyor. Aynı düzeltme güncelleme kontrolü için de geçerli.
+  - GitHub API'sine ulaşılamazsa (istek sınırı, engel) son sürüm GitHub sayfasından bulunuyor;
+    o da olmazsa bilinen son sürüm (5.0.1) doğrudan indiriliyor.
+  - Güncellerken arka plandaki cihaz taraması adb'yi yeniden başlatıp dosyaları kilitleyebiliyordu:
+    tarama kurulum boyunca duraklatılıyor, yeni sürüm önce geçici klasöre açılıp sonra yerine konuyor.
+  - Hata olursa sebebi bildirimde anlaşılır şekilde gösteriliyor.
+
+### Eklendi
+- **"Dosyadan kur…"** butonu: elle indirilmiş scrcpy zip/tar.gz dosyasını seçip tek tıkla kurma.
+
 ## [3.3.0] - 2026-12-09
 ### Eklendi
 - **Telefon mikrofonu** (Android 11+): görüntü olmadan sadece ses; telefonu bilgisayarın mikrofonu gibi kullanma.
@@ -96,7 +110,8 @@ sürüm numaraları [Anlamsal Sürümleme](https://semver.org/lang/tr/) kurallar
 - İlk sürüm: scrcpy tabanlı yansıtma, USB ve kablosuz hata ayıklama, OBS için hazır ayarlar,
   oyun sesi aktarımı, kopunca otomatik yeniden bağlanma.
 
-[Yayınlanmamış]: https://github.com/Mehmetsndl/yansit/compare/v3.3.0...HEAD
+[Yayınlanmamış]: https://github.com/Mehmetsndl/yansit/compare/v3.3.1...HEAD
+[3.3.1]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.3.1
 [3.3.0]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.3.0
 [3.2.0]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.2.0
 [3.1.0]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.1.0

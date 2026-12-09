@@ -25,7 +25,7 @@ jobs:
       - name: Yansit.exe derle
         run: >
           pyinstaller --noconfirm --onefile --windowed --collect-all customtkinter
-          --hidden-import segno --icon assets/yansit.ico --add-data "assets;assets"
+          --hidden-import segno --collect-data certifi --icon assets/yansit.ico --add-data "assets;assets"
           --name Yansit yansit.py
       - name: Paketle
         shell: pwsh
@@ -56,7 +56,7 @@ jobs:
       - name: Yansit (Linux) derle
         run: >
           pyinstaller --noconfirm --onefile --windowed --collect-all customtkinter
-          --hidden-import segno --add-data "assets:assets" --name Yansit yansit.py
+          --hidden-import segno --collect-data certifi --add-data "assets:assets" --name Yansit yansit.py
       - name: Paketle
         run: |
           d="Yansit-${GITHUB_REF_NAME}-linux-x86_64"
