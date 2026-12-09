@@ -64,9 +64,26 @@ else:
     APP_DIR = os.path.dirname(os.path.abspath(__file__))
     RES_DIR = APP_DIR
 
+def _writable(d):
+    try:
+        os.makedirs(d, exist_ok=True)
+        test = os.path.join(d, ".yansit_yazma_testi")
+        with open(test, "w") as f:
+            f.write("ok")
+        os.remove(test)
+        return True
+    except OSError:
+        return False
+
+
 if IS_WIN:
-    # Windows: taşınabilir — her şey exe'nin yanında
-    DATA_DIR = CONF_DIR = APP_DIR
+    # Windows: taşınabilir — her şey exe'nin yanında. Exe yazılamayan bir klasördeyse
+    # (Program Files, salt okunur USB vb.) kullanıcının uygulama klasörüne geç.
+    if _writable(APP_DIR):
+        DATA_DIR = CONF_DIR = APP_DIR
+    else:
+        DATA_DIR = CONF_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Yansit")
+        os.makedirs(DATA_DIR, exist_ok=True)
 else:
     # Linux/macOS: XDG standart klasörleri
     CONF_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "yansit")

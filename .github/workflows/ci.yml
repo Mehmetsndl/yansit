@@ -21,3 +21,21 @@ jobs:
         run: |
           v=$(python -c "import re;print(re.search(r'__version__\s*=\s*\"([^\"]+)\"',open('yansit.py',encoding='utf-8').read()).group(1))")
           grep -q "## \[$v\]" CHANGELOG.md || { echo "CHANGELOG.md içinde [$v] bölümü yok"; exit 1; }
+
+  indirme:
+    # scrcpy'nin uygulama içinden indirilmesini gerçek Windows ve Linux makinelerinde dener
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: scrcpy indirme testi
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tests/indirme_testi.py

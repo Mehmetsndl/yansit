@@ -9,8 +9,12 @@ sürüm numaraları [Anlamsal Sürümleme](https://semver.org/lang/tr/) kurallar
 ## [3.3.1] - 2026-12-09
 ### Düzeltildi
 - **"scrcpy indir" butonu çalışmıyordu.**
-  - Linux paketi Fedora'da SSL sertifikalarını bulamıyordu: artık gömülü sertifika listesi (certifi) ve
-    Fedora/Ubuntu/Arch sistem sertifikaları da deneniyor. Aynı düzeltme güncelleme kontrolü için de geçerli.
+  - SSL sertifikası doğrulanamıyordu: Windows bazı kök sertifikaları ancak tarayıcı ihtiyaç duyunca indirir,
+    Python ise sadece kayıtlı olanları görür; Linux paketi de Fedora'da sertifika klasörünü bulamıyordu.
+    Artık gömülü sertifika listesi (certifi) ve Fedora/Ubuntu/Arch sistem sertifikaları da deneniyor.
+    Aynı düzeltme güncelleme kontrolü için de geçerli.
+  - Windows'ta Yansit.exe yazılamayan bir klasördeyse (Program Files vb.) scrcpy kurulamıyordu:
+    artık bu durumda `%LOCALAPPDATA%\Yansit` kullanılıyor.
   - GitHub API'sine ulaşılamazsa (istek sınırı, engel) son sürüm GitHub sayfasından bulunuyor;
     o da olmazsa bilinen son sürüm (5.0.1) doğrudan indiriliyor.
   - Güncellerken arka plandaki cihaz taraması adb'yi yeniden başlatıp dosyaları kilitleyebiliyordu:
