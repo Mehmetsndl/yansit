@@ -46,7 +46,7 @@ except ImportError:  # ilk çalıştırmada otomatik kur
         sys.exit("customtkinter kurulamadı. Elle kurun:  python3 -m pip install --user customtkinter segno")
 
 APP_NAME = "Yansıt"
-__version__ = "3.2.0"
+__version__ = "3.3.0"
 VERSION = __version__
 GITHUB_REPO = "Mehmetsndl/yansit"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -81,10 +81,10 @@ MONO = "Consolas" if IS_WIN else "DejaVu Sans Mono"
 # Linux'ta Tk renkli emoji fontlarıyla (Noto Color Emoji) çökebilir → düz simgeler kullan
 if IS_WIN:
     IC = {"logo": "◩", "conn": "📡", "settings": "⚙", "log": "📜", "phone": "📱", "qr": "🔳", "audio": "🔊",
-          "camera": "🎥", "rec": "⏺"}
+          "camera": "🎥", "rec": "⏺", "mic": "🎙"}
 else:
     IC = {"logo": "◩", "conn": "⇄", "settings": "◎", "log": "☰", "phone": "▯", "qr": "▦", "audio": "♪",
-          "camera": "◉", "rec": "●"}
+          "camera": "◉", "rec": "●", "mic": "♫"}
 
 
 def default_video_dir():
@@ -167,6 +167,7 @@ DEFAULTS = {
     "known": {},
     # kamera
     "source": "Ekran", "cam_facing": "Arka", "cam_res": "1080p", "cam_fps": "30",
+    "mic_type": "Normal", "mic_format": "m4a", "mic_bitrate": "192", "mic_listen": True,
     "cam_torch": False, "cam_mirror": True,
     # kayıt
     "record": False, "record_dir": "", "record_format": "mp4", "preview": True,
@@ -748,8 +749,8 @@ class App(ctk.CTk):
             if cmd:
                 cmd()
         return ctk.CTkSwitch(parent, text=text, variable=var, command=wrapped, progress_color=ACCENT,
-                             button_color=("#ffffff", "#E8EAF2"), button_hover_color=("#f0f0f0", "#ffffff"),
-                             fg_color=("#BFC4D3", BORDER[1]), text_color=TEXT, font=self.F(13), switch_width=42, switch_height=22)
+                             button_color=("#4B5162", "#E8EAF2"), button_hover_color=("#363B4A", "#ffffff"),
+                             fg_color=("#C9CDD9", BORDER[1]), text_color=TEXT, font=self.F(13), switch_width=42, switch_height=22)
 
     def segmented(self, parent, values, var, cmd=None):
         def wrapped(v):
@@ -785,7 +786,7 @@ class App(ctk.CTk):
         self.v_screen_off = tk.BooleanVar(value=c["screen_off"])
         self.v_reconn = tk.BooleanVar(value=c["auto_reconnect"])
         self.v_device = tk.StringVar(value="Cihaz yok")
-        self.v_source = tk.StringVar(value=c["source"] if c["source"] in ("Ekran", "Kamera") else "Ekran")
+        self.v_source = tk.StringVar(value=c["source"] if c["source"] in ("Ekran", "Kamera", "Mikrofon") else "Ekran")
         self.v_facing = tk.StringVar(value=c["cam_facing"])
         self.v_cam_res = tk.StringVar(value=c["cam_res"])
         self.v_cam_fps = tk.StringVar(value=c["cam_fps"])
@@ -795,6 +796,10 @@ class App(ctk.CTk):
         self.v_rec_fmt = tk.StringVar(value=c["record_format"])
         self.v_preview = tk.BooleanVar(value=c["preview"])
         self.v_v4l2 = tk.BooleanVar(value=c["v4l2"])
+        self.v_mic_type = tk.StringVar(value=c["mic_type"])
+        self.v_mic_fmt = tk.StringVar(value=c["mic_format"])
+        self.v_mic_br = tk.StringVar(value=c["mic_bitrate"])
+        self.v_mic_listen = tk.BooleanVar(value=c["mic_listen"])
         self.current_record = None
 
     # ================= kenar çubuğu
@@ -820,7 +825,7 @@ class App(ctk.CTk):
         self.nav = ctk.CTkFrame(sb, fg_color="transparent")
         self.nav.pack(fill="x", padx=12)
         self.nav_btns = {}
-        for key, txt in (("conn", f"{IC['conn']}   Bağlantı"), ("camera", f"{IC['camera']}   Kamera & Kayıt"),
+        for key, txt in (("conn", f"{IC['conn']}   Bağlantı"), ("camera", f"{IC['camera']}   Kamera & Mikrofon"),
                          ("settings", f"{IC['settings']}   Ayarlar"), ("log", f"{IC['log']}   Günlük")):
             b = ctk.CTkButton(self.nav, text=txt, anchor="w", height=42, corner_radius=10,
                               fg_color="transparent", hover_color=CARD2, text_color=TEXT,
@@ -883,11 +888,12 @@ class App(ctk.CTk):
         mode = ctk.CTkFrame(head, fg_color="transparent")
         mode.grid(row=0, column=1, rowspan=2, sticky="e")
         ctk.CTkLabel(mode, text="KAYNAK", font=self.F(11, "bold"), text_color=MUTED).pack(anchor="e")
-        self.seg_source = self.segmented(mode, [f"{IC['phone']}  Ekran", f"{IC['camera']}  Kamera"],
-                                         tk.StringVar(), self._source_changed)
-        self.seg_source.configure(width=230)
+        self.SRC_LABELS = {"Ekran": f"{IC['phone']}  Ekran", "Kamera": f"{IC['camera']}  Kamera",
+                           "Mikrofon": f"{IC['mic']}  Mikrofon"}
+        self.seg_source = self.segmented(mode, list(self.SRC_LABELS.values()), tk.StringVar(), self._source_changed)
+        self.seg_source.configure(width=330)
         self.seg_source.pack(pady=(2, 0))
-        self.seg_source.set(f"{IC['phone']}  Ekran" if self.v_source.get() == "Ekran" else f"{IC['camera']}  Kamera")
+        self.seg_source.set(self.SRC_LABELS.get(self.v_source.get(), self.SRC_LABELS["Ekran"]))
 
         self.container = ctk.CTkFrame(m, fg_color="transparent")
         self.container.grid(row=1, column=0, sticky="nsew")
@@ -901,7 +907,7 @@ class App(ctk.CTk):
 
     PAGE_INFO = {
         "conn": ("Bağlantı", "Telefonunu kablosuz ya da USB ile bağla"),
-        "camera": ("Kamera & Kayıt", "Telefon kamerasını monitörde izle, ekranı ya da kamerayı kaydet"),
+        "camera": ("Kamera & Mikrofon", "Telefon kamerasını ya da mikrofonunu kullan, istersen kaydet"),
         "settings": ("Ayarlar", "Görüntü, ses ve pencere tercihleri"),
         "log": ("Günlük", "Ayrıntılı işlem kaydı — sorun olursa buradakini gönder"),
     }
@@ -983,7 +989,7 @@ class App(ctk.CTk):
             row=2, column=1, sticky="ew", padx=(5, 0), pady=(8, 0))
         return p
 
-    # ---------- Kamera & Kayıt sayfası
+    # ---------- Kamera & Mikrofon sayfası
     CAM_RES = {"720p": "1280", "1080p": "1920", "1440p": "2560", "4K": "3840"}
     CAM_FACING = {"Arka": "back", "Ön": "front", "Harici": "external"}
 
@@ -1015,8 +1021,38 @@ class App(ctk.CTk):
         ctk.CTkLabel(body, text=f"Ses: alttaki \"{IC['audio']} Ses\" anahtarı açıksa\ntelefonun mikrofonu kullanılır.",
                      font=self.F(11), text_color=MUTED, justify="left", anchor="w").pack(fill="x")
 
-        f, body = self.card(p, "Video kaydı", "Ekran ya da kamera, alttaki \"Kaydet\" anahtarı açıkken dosyaya kaydedilir")
+        f, body = self.card(p, "Telefon mikrofonu", "Sadece ses: telefonu bilgisayarın mikrofonu gibi kullan (Android 11+)")
         f.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        self.lbl_mic_hint = ctk.CTkLabel(f.head, text="", font=self.F(11, "bold"), corner_radius=8, height=22)
+        self.lbl_mic_hint.pack(side="right")
+        body.columnconfigure((0, 1), weight=1, uniform="mic")
+        left = ctk.CTkFrame(body, fg_color="transparent")
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        right = ctk.CTkFrame(body, fg_color="transparent")
+        right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        ctk.CTkLabel(left, text="Mikrofon ayarı", font=self.F(12, "bold"), text_color=MUTED, anchor="w").pack(fill="x")
+        self.segmented(left, list(self.MIC_TYPES), self.v_mic_type,
+                       lambda v: (self._mic_type_info(), self._live_change("Mikrofon ayarı değişti"))).pack(
+            fill="x", pady=(4, 4))
+        self.lbl_mic_info = ctk.CTkLabel(left, text="", font=self.F(11), text_color=MUTED, anchor="w", justify="left")
+        self.lbl_mic_info.pack(fill="x", pady=(0, 10))
+        self.switch(left, "Bilgisayardan dinle", self.v_mic_listen,
+                    lambda: self._live_change("Dinleme ayarı değişti")).pack(anchor="w")
+        ctk.CTkLabel(left, text="Hoparlörden dinlerken yankı/ötme olabilir, kulaklık kullan.\n"
+                                "OBS/Discord'da kullanacaksan açık kalmalı.",
+                     font=self.F(11), text_color=MUTED, anchor="w", justify="left").pack(fill="x", pady=(4, 0))
+        ctk.CTkLabel(right, text="Ses kaydı biçimi", font=self.F(12, "bold"), text_color=MUTED, anchor="w").pack(fill="x")
+        self.segmented(right, list(self.MIC_FORMATS), self.v_mic_fmt, lambda v: self._mic_type_info()).pack(
+            fill="x", pady=(4, 4))
+        self.lbl_fmt_info = ctk.CTkLabel(right, text="", font=self.F(11), text_color=MUTED, anchor="w", justify="left")
+        self.lbl_fmt_info.pack(fill="x", pady=(0, 10))
+        ctk.CTkLabel(right, text="Ses kalitesi (kbps)", font=self.F(12, "bold"), text_color=MUTED, anchor="w").pack(fill="x")
+        self.seg_mic_br = self.segmented(right, ["128", "192", "256", "320"], self.v_mic_br)
+        self.seg_mic_br.pack(fill="x", pady=(4, 0))
+        self._mic_type_info()
+
+        f, body = self.card(p, "Kayıt", "Ekran, kamera ya da mikrofon — alttaki \"Kaydet\" anahtarı açıkken dosyaya kaydedilir")
+        f.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0))
         body.columnconfigure(0, weight=1)
         ctk.CTkLabel(body, text="Kayıt klasörü", font=self.F(12, "bold"), text_color=MUTED, anchor="w").grid(
             row=0, column=0, columnspan=3, sticky="w")
@@ -1031,17 +1067,18 @@ class App(ctk.CTk):
         row.columnconfigure((0, 1), weight=1, uniform="rec")
         left = ctk.CTkFrame(row, fg_color="transparent")
         left.grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(left, text="Biçim", font=self.F(12, "bold"), text_color=MUTED).pack(side="left", padx=(0, 10))
+        ctk.CTkLabel(left, text="Video biçimi", font=self.F(12, "bold"), text_color=MUTED).pack(side="left", padx=(0, 10))
         self.segmented(left, ["mp4", "mkv"], self.v_rec_fmt).pack(side="left")
         self.switch(row, "Kaydederken monitörde göster", self.v_preview).grid(row=0, column=1, sticky="w")
-        ctk.CTkLabel(body, text="mp4 her yerde açılır. mkv ise elektrik/bağlantı kesilse bile bozulmaz.",
+        ctk.CTkLabel(body, text="mp4 her yerde açılır; mkv bağlantı kesilse bile bozulmaz. Mikrofon kayıtları "
+                                "yukarıdaki ses biçimini kullanır.",
                      font=self.F(11), text_color=MUTED, anchor="w").grid(row=3, column=0, columnspan=3,
                                                                        sticky="w", pady=(8, 0))
         self.e_v4l2 = None
         if IS_LINUX:
             f, body = self.card(p, "Sanal webcam (Linux)",
                                 "Kamerayı OBS, Zoom, Discord vb. uygulamalarda webcam olarak kullan")
-            f.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+            f.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(14, 0))
             body.columnconfigure(1, weight=1)
             self.switch(body, "Sanal webcam'e gönder", self.v_v4l2).grid(row=0, column=0, sticky="w", padx=(0, 14))
             self.e_v4l2 = self.entry(body, "/dev/video10")
@@ -1055,6 +1092,25 @@ class App(ctk.CTk):
         self._update_cam_hint()
         return p
 
+    MIC_TYPES = {"Normal": "mic", "Konuşma": "mic-voice-communication",
+                 "Video": "mic-camcorder", "Ham": "mic-unprocessed"}
+    MIC_TYPE_INFO = {"Normal": "Telefonun standart mikrofonu.",
+                     "Konuşma": "Yankı önleme ve otomatik ses seviyesi; podcast/sohbet için.",
+                     "Video": "Video çekimine göre ayarlı; kamerayla aynı yönde.",
+                     "Ham": "İşlenmemiş ses; sonradan düzenleyecekler için (her telefonda yok)."}
+    # biçim → (scrcpy ses kodeki, açıklama)
+    MIC_FORMATS = {"m4a": ("aac", "Her yerde açılır (AAC)."),
+                   "opus": ("opus", "Çok küçük dosya, yüksek kalite."),
+                   "wav": ("raw", "Sıkıştırmasız; düzenleme için en iyisi, büyük dosya."),
+                   "flac": ("flac", "Kayıpsız sıkıştırma; wav'dan küçük.")}
+
+    def _mic_type_info(self):
+        self.lbl_mic_info.configure(text=self.MIC_TYPE_INFO.get(self.v_mic_type.get(), ""))
+        fmt = self.v_mic_fmt.get()
+        self.lbl_fmt_info.configure(text=self.MIC_FORMATS.get(fmt, ("", ""))[1])
+        lossless = fmt in ("wav", "flac")
+        self.seg_mic_br.configure(state="disabled" if lossless else "normal")
+
     def _pick_record_dir(self):
         from tkinter import filedialog
         d = filedialog.askdirectory(initialdir=self.e_recdir.get().strip() or default_video_dir(),
@@ -1065,16 +1121,20 @@ class App(ctk.CTk):
             self.collect_cfg()
 
     def _update_cam_hint(self):
-        on = self.v_source.get() == "Kamera"
-        self.lbl_cam_hint.configure(text="  ● KULLANILIYOR  " if on else "  Kaynak: Ekran  ",
-                                    fg_color=PILL_OK if on else CARD2, text_color=GREEN if on else MUTED)
+        src = self.v_source.get()
+        for lbl, mine in ((self.lbl_cam_hint, "Kamera"), (self.lbl_mic_hint, "Mikrofon")):
+            on = src == mine
+            lbl.configure(text="  ● KULLANILIYOR  " if on else f"  Kaynak: {src}  ",
+                          fg_color=PILL_OK if on else CARD2, text_color=GREEN if on else MUTED)
 
     def _source_changed(self, value):
-        self.v_source.set("Kamera" if "Kamera" in value else "Ekran")
+        src = next((k for k, v in self.SRC_LABELS.items() if v == value), "Ekran")
+        self.v_source.set(src)
         self._update_cam_hint()
-        if self.v_source.get() == "Kamera" and self.page not in ("camera",):
-            self.toast("Kaynak: telefon kamerası — ayarlar 'Kamera & Kayıt' sayfasında", "info")
-        self._live_change(f"Kaynak: {self.v_source.get()}")
+        if src != "Ekran" and self.page != "camera":
+            what = "kamerası" if src == "Kamera" else "mikrofonu"
+            self.toast(f"Kaynak: telefon {what} — ayarlar 'Kamera & Mikrofon' sayfasında", "info")
+        self._live_change(f"Kaynak: {src}")
 
     # ---------- Ayarlar sayfası
     def _build_settings_page(self, parent):
@@ -1202,7 +1262,7 @@ class App(ctk.CTk):
                 self.dot.create_oval(7 - r, 7 - r, 7 + r, 7 + r, fill=lerp_color(RED, CARD, .65 * k), outline="")
                 self.dot.create_oval(3, 3, 11, 11, fill=mc(RED), outline="")
                 el = int(time.time() - self.started_at)
-                word = "Kayıt" if self.current_record else "Canlı"
+                word = "Kayıt" if self.current_record else ("Mikrofon" if self.cfg.get("source") == "Mikrofon" else "Canlı")
                 self.lbl_state.configure(text=f"{word}  {el // 3600:02d}:{el % 3600 // 60:02d}:{el % 60:02d}")
             else:
                 self.dot.create_oval(3, 3, 11, 11, fill=mc(GREEN if self.connected else MUTED), outline="")
@@ -1666,13 +1726,48 @@ class App(ctk.CTk):
             "record": self.v_record.get(), "record_format": self.v_rec_fmt.get(), "preview": self.v_preview.get(),
             "record_dir": self.e_recdir.get().strip() or default_video_dir(),
             "v4l2": self.v_v4l2.get(),
+            "mic_type": self.v_mic_type.get(), "mic_format": self.v_mic_fmt.get(),
+            "mic_bitrate": self.v_mic_br.get(), "mic_listen": self.v_mic_listen.get(),
             "v4l2_dev": (self.e_v4l2.get().strip() if self.e_v4l2 else self.cfg.get("v4l2_dev")) or "/dev/video10",
         })
         save_cfg(self.cfg)
 
     # ---- ses modu: 0=telefonda da çal (playback+dup), 1=tüm ses (output), 2=output+AAC, 3=sessiz
+    def _record_path(self, kind, fmt):
+        folder = self.cfg["record_dir"] or default_video_dir()
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError as e:
+            self.log(f"Kayıt klasörü oluşturulamadı: {e}")
+        return os.path.join(folder, f"Yansit_{kind}_{time.strftime('%Y-%m-%d_%H-%M-%S')}.{fmt}")
+
+    def _build_mic_cmd(self, level):
+        """Sadece ses: telefon mikrofonu. level 1 = seçilen mikrofon ayarı, 2 = yedek (normal mikrofon)."""
+        c = self.cfg
+        src = self.MIC_TYPES.get(c["mic_type"], "mic") if level <= 1 else "mic"
+        fmt = c["mic_format"] if c["mic_format"] in self.MIC_FORMATS else "m4a"
+        codec = self.MIC_FORMATS[fmt][0]
+        cmd = [find_tool("scrcpy"), "--serial", c["device"], "--no-video", "--no-control",
+               f"--audio-source={src}", f"--audio-codec={codec}", "--require-audio"]
+        if codec in ("aac", "opus"):
+            cmd.append(f"--audio-bit-rate={c['mic_bitrate']}K")
+        if not c["mic_listen"]:
+            cmd.append("--no-audio-playback")
+        self.current_record = None
+        if c["record"]:
+            self.current_record = self._record_path("Mikrofon", fmt)
+            cmd += ["--record", self.current_record]
+        return cmd
+
+    def _windowless(self):
+        """scrcpy pencere açmayacak mı? (Windows'ta kibar kapatma yöntemi buna göre seçilir)"""
+        c = self.cfg
+        return c["source"] == "Mikrofon" or (not c["preview"] and (c["record"] or (IS_LINUX and c["v4l2"])))
+
     def build_cmd(self, audio_level):
         c = self.cfg
+        if c["source"] == "Mikrofon":
+            return self._build_mic_cmd(audio_level)
         cam = c["source"] == "Kamera"
         cmd = [find_tool("scrcpy"), "--window-title", c["window_title"], "--serial", c["device"]]
         if cam:
@@ -1696,13 +1791,7 @@ class App(ctk.CTk):
             fmt = c["record_format"]
             if IS_WIN and not c["preview"]:
                 fmt = "mkv"   # pencere yoksa kibarca kapatılamaz → bozulmayan mkv
-            folder = c["record_dir"] or default_video_dir()
-            try:
-                os.makedirs(folder, exist_ok=True)
-            except OSError as e:
-                self.log(f"Kayıt klasörü oluşturulamadı: {e}")
-            name = f"Yansit_{'Kamera' if cam else 'Ekran'}_{time.strftime('%Y-%m-%d_%H-%M-%S')}.{fmt}"
-            self.current_record = os.path.join(folder, name)
+            self.current_record = self._record_path("Kamera" if cam else "Ekran", fmt)
             cmd += ["--record", self.current_record]
         if IS_LINUX and c["v4l2"]:
             cmd.append(f"--v4l2-sink={c['v4l2_dev']}")
@@ -1742,6 +1831,14 @@ class App(ctk.CTk):
             sdk = 0
         rc, rel = run([adb, "-s", serial, "shell", "getprop", "ro.build.version.release"], 10)
         self.log(f"Telefon: Android {rel.strip()} (API {sdk})")
+        if self.cfg["source"] == "Mikrofon":
+            if sdk and sdk < 30:
+                self.ui(lambda: (self.sfx.play("error"), self.toast(
+                    f"Mikrofon için Android 11+ gerekir (telefon: Android {rel.strip()})", "err")))
+                return None
+            if sdk == 30:
+                self.log("Android 11: mikrofon için telefonun kilidi açık olmalı.")
+            return 1
         if self.cfg["source"] == "Kamera":
             if sdk and sdk < 31:
                 self.ui(lambda: (self.sfx.play("error"), self.toast(
@@ -1792,6 +1889,10 @@ class App(ctk.CTk):
             self.toast("Önce bir telefona bağlanın ve alttan seçin", "warn")
             return
         self.cfg["device"] = self.selected_serial()
+        if self.cfg["source"] == "Mikrofon" and not self.cfg["mic_listen"] and not self.cfg["record"]:
+            self.sfx.play("error")
+            self.toast("Mikrofon: 'Bilgisayardan dinle' ya da 'Kaydet' açık olmalı", "warn")
+            return
         self.sfx.play("start")
         self.user_stopped = False
         self.started_at = time.time()
@@ -1810,9 +1911,17 @@ class App(ctk.CTk):
             t0 = time.time()
             audio_err = False
             try:
+                popen_kw = dict(creationflags=NO_WINDOW)
+                self._proc_console = False
+                if IS_WIN and self._windowless():
+                    si = subprocess.STARTUPINFO()
+                    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                    si.wShowWindow = 0   # SW_HIDE: konsol gizli
+                    popen_kw = dict(creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si)
+                    self._proc_console = True
                 self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                              text=True, encoding="utf-8", errors="replace", env=tool_env(),
-                                             creationflags=NO_WINDOW, cwd=os.path.dirname(cmd[0]))
+                                             cwd=os.path.dirname(cmd[0]), **popen_kw)
                 for line in self.proc.stdout:
                     self.log(line)
                     low = line.lower()
@@ -1836,6 +1945,16 @@ class App(ctk.CTk):
                 continue
             if rcode == 0:
                 break  # kullanıcı scrcpy penceresini kapattı
+            if audio_err and self.cfg["source"] == "Mikrofon" and time.time() - t0 < 20:
+                if level == 1 and self.cfg["mic_type"] != "Normal":
+                    level = 2
+                    msg = f"Telefon '{self.cfg['mic_type']}' mikrofon ayarını desteklemiyor → Normal mikrofon"
+                    self.log(msg)
+                    self.ui(self.toast, msg, "warn")
+                    continue
+                self.ui(lambda: (self.sfx.play("error"), self.toast(
+                    "Telefon mikrofonu açılamadı. Günlük sayfasına bakın.", "err")))
+                break
             if audio_err and level < 3 and time.time() - t0 < 20:
                 level = 3 if self.cfg["source"] == "Kamera" else level + 1
                 msg = {1: "Bu uygulama/telefon 'telefonda da çalsın' modunda sesi vermiyor → tüm-ses moduna geçiliyor",
@@ -1868,7 +1987,25 @@ class App(ctk.CTk):
             last = saved[-1]
             msg = (f"Kayıt kaydedildi: {os.path.basename(last)}" if len(saved) == 1
                    else f"{len(saved)} kayıt dosyası kaydedildi")
-            self.ui(lambda: (self.sfx.play("success"), self.toast(msg + " — Klasörü aç: Kamera & Kayıt", "ok")))
+            self.ui(lambda: (self.sfx.play("success"), self.toast(msg + " — Klasörü aç: Kamera & Mikrofon", "ok")))
+
+    @staticmethod
+    def _win_ctrl_c(pid):
+        """Pencere açmayan scrcpy'ye (Windows) gizli konsolu üzerinden Ctrl+C gönder."""
+        try:
+            import ctypes
+            k = ctypes.windll.kernel32
+            k.FreeConsole()
+            if not k.AttachConsole(pid):
+                return False
+            k.SetConsoleCtrlHandler(None, True)       # Ctrl+C bizi kapatmasın
+            ok = k.GenerateConsoleCtrlEvent(0, 0)     # CTRL_C_EVENT → o konsoldaki süreçler
+            time.sleep(0.3)
+            k.FreeConsole()
+            threading.Timer(1.5, lambda: k.SetConsoleCtrlHandler(None, False)).start()
+            return bool(ok)
+        except Exception:
+            return False
 
     def _graceful_stop(self, proc, wait=True):
         """scrcpy'yi kibarca kapat ki kayıt dosyası (mp4) düzgün sonlansın; olmazsa zorla kapat."""
@@ -1878,9 +2015,9 @@ class App(ctk.CTk):
             if IS_WIN:
                 import ctypes
                 hwnd = ctypes.windll.user32.FindWindowW(None, self.cfg["window_title"])
-                if hwnd:
+                if hwnd and not getattr(self, "_proc_console", False):
                     ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)   # WM_CLOSE
-                else:
+                elif not (getattr(self, "_proc_console", False) and self._win_ctrl_c(proc.pid)):
                     proc.terminate()
             else:
                 import signal

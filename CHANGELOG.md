@@ -6,6 +6,22 @@ sürüm numaraları [Anlamsal Sürümleme](https://semver.org/lang/tr/) kurallar
 
 ## [Yayınlanmamış]
 
+## [3.3.0] - 2026-12-09
+### Eklendi
+- **Telefon mikrofonu** (Android 11+): görüntü olmadan sadece ses; telefonu bilgisayarın mikrofonu gibi kullanma.
+  - Kaynak seçicide yeni **Mikrofon** seçeneği (Ekran / Kamera / Mikrofon).
+  - Mikrofon ayarları: Normal, Konuşma (yankı önleme + otomatik ses seviyesi), Video, Ham (işlenmemiş).
+  - Ses kaydı biçimleri: m4a (AAC), opus, wav (sıkıştırmasız), flac (kayıpsız); 128–320 kbps kalite.
+  - "Bilgisayardan dinle" anahtarı: kapatılırsa yankı olmadan sadece kayıt alınır.
+  - Telefon seçilen mikrofon ayarını desteklemezse otomatik olarak normal mikrofona geçilir.
+- Windows'ta pencere açmayan kayıtlar (mikrofon, önizlemesiz kayıt) da artık kibarca durdurulur; dosya bozulmaz.
+
+### Düzeltildi
+- Açık temada açık durumdaki anahtarların düğmesi beyaz arka planda kayboluyordu.
+
+### Değişti
+- "Kamera & Kayıt" sayfasının adı **Kamera & Mikrofon** oldu.
+
 ## [3.2.0] - 2026-11-23
 ### Eklendi
 - **Telefon kamerası** (Android 12+): kamera görüntüsünü monitörde canlı izleme.
@@ -80,7 +96,8 @@ sürüm numaraları [Anlamsal Sürümleme](https://semver.org/lang/tr/) kurallar
 - İlk sürüm: scrcpy tabanlı yansıtma, USB ve kablosuz hata ayıklama, OBS için hazır ayarlar,
   oyun sesi aktarımı, kopunca otomatik yeniden bağlanma.
 
-[Yayınlanmamış]: https://github.com/Mehmetsndl/yansit/compare/v3.2.0...HEAD
+[Yayınlanmamış]: https://github.com/Mehmetsndl/yansit/compare/v3.3.0...HEAD
+[3.3.0]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.3.0
 [3.2.0]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.2.0
 [3.1.0]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.1.0
 [3.0.0]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.0.0
