@@ -47,8 +47,15 @@ except ImportError:  # ilk çalıştırmada otomatik kur
     except ImportError:
         sys.exit("customtkinter kurulamadı. Elle kurun:  python3 -m pip install --user customtkinter segno")
 
+try:
+    import yansit_ses as ys      # mikrofon kayıtlarını iyileştirme (numpy + soundfile)
+except ImportError:
+    subprocess.run([sys.executable.replace("pythonw.exe", "python.exe"), "-m", "pip", "install",
+                    "--quiet", "numpy", "soundfile"])
+    import yansit_ses as ys
+
 APP_NAME = "Yansıt"
-__version__ = "3.3.1"
+__version__ = "3.4.0"
 VERSION = __version__
 GITHUB_REPO = "Mehmetsndl/yansit"
 RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
@@ -256,7 +263,7 @@ DEFAULTS = {
     "known": {},
     # kamera
     "source": "Ekran", "cam_facing": "Arka", "cam_res": "1080p", "cam_fps": "30",
-    "mic_type": "Normal", "mic_format": "m4a", "mic_bitrate": "192", "mic_listen": True,
+    "mic_profile": "Gürültüsüz konuşma", "mic_nr": "Otomatik", "mic_format": "mp3", "mic_listen": True,
     "cam_torch": False, "cam_mirror": True,
     # kayıt
     "record": False, "record_dir": "", "record_format": "mp4", "preview": True,
@@ -753,13 +760,14 @@ class App(ctk.CTk):
         self._applying = False
         self._radar_t = 0.0
         self._toast = None
+        self._post = None
 
         self.columnconfigure(1, weight=1)
         self.rowconfigure(0, weight=1)
         self._build_vars()
         self._build_sidebar()
         self._build_main()
-        self.show_page("conn", animate=False)
+        self.select_mode(self.v_source.get(), animate=False)
         self.after(100, self._drain_log)
         self.after(60, self._tick)
         self.after(300, self.check_scrcpy)
@@ -885,13 +893,19 @@ class App(ctk.CTk):
         self.v_rec_fmt = tk.StringVar(value=c["record_format"])
         self.v_preview = tk.BooleanVar(value=c["preview"])
         self.v_v4l2 = tk.BooleanVar(value=c["v4l2"])
-        self.v_mic_type = tk.StringVar(value=c["mic_type"])
-        self.v_mic_fmt = tk.StringVar(value=c["mic_format"])
-        self.v_mic_br = tk.StringVar(value=c["mic_bitrate"])
+        self.v_mic_profile = tk.StringVar(value=c["mic_profile"] if c["mic_profile"] in ys.PROFILES
+                                          else "Gürültüsüz konuşma")
+        self.v_mic_nr = tk.StringVar(value=c["mic_nr"] if c["mic_nr"] in self.NR_CHOICES else "Otomatik")
+        self.v_mic_fmt = tk.StringVar(value=c["mic_format"] if c["mic_format"] in self.MIC_FORMATS else "mp3")
         self.v_mic_listen = tk.BooleanVar(value=c["mic_listen"])
         self.current_record = None
 
-    # ================= kenar çubuğu
+    # ================= kenar çubuğu: üç mod + diğer sayfalar
+    MODES = (("Ekran", "screen", "phone", "Telefon ekranı"),
+             ("Kamera", "camera", "camera", "Telefon kamerası"),
+             ("Mikrofon", "mic", "mic", "Telefon mikrofonu"))
+    MODE_PAGE = {m: p for m, p, _i, _d in MODES}
+
     def _build_sidebar(self):
         sb = ctk.CTkFrame(self, fg_color=SIDEBAR, corner_radius=0, width=230)
         sb.grid(row=0, column=0, sticky="nsw")
@@ -900,9 +914,9 @@ class App(ctk.CTk):
         self.sidebar = sb
 
         logo = ctk.CTkFrame(sb, fg_color="transparent")
-        logo.pack(fill="x", padx=18, pady=(22, 26))
+        logo.pack(fill="x", padx=18, pady=(22, 22))
         ctk.CTkLabel(logo, text=IC["logo"], width=42, height=42, corner_radius=12, fg_color=ACCENT,
-                     font=self.F(20)).pack(side="left")
+                     text_color="#ffffff", font=self.F(20)).pack(side="left")
         t = ctk.CTkFrame(logo, fg_color="transparent")
         t.pack(side="left", padx=10)
         ctk.CTkLabel(t, text=APP_NAME, font=self.F(16, "bold"), text_color=TEXT, anchor="w").pack(anchor="w")
@@ -913,19 +927,27 @@ class App(ctk.CTk):
 
         self.nav = ctk.CTkFrame(sb, fg_color="transparent")
         self.nav.pack(fill="x", padx=12)
-        self.nav_btns = {}
-        for key, txt in (("conn", f"{IC['conn']}   Bağlantı"), ("camera", f"{IC['camera']}   Kamera & Mikrofon"),
-                         ("settings", f"{IC['settings']}   Ayarlar"), ("log", f"{IC['log']}   Günlük")):
-            b = ctk.CTkButton(self.nav, text=txt, anchor="w", height=42, corner_radius=10,
-                              fg_color="transparent", hover_color=CARD2, text_color=TEXT,
-                              font=self.F(14, "bold"), command=lambda k=key: (self.sfx.play("nav"), self.show_page(k)))
+        self.nav_btns, self.mode_btns = {}, {}
+        ctk.CTkLabel(self.nav, text="NE PAYLAŞILSIN?", font=self.F(11, "bold"), text_color=MUTED,
+                     anchor="w").pack(fill="x", padx=8, pady=(0, 6))
+        for mode, page, icon, _d in self.MODES:
+            b = ctk.CTkButton(self.nav, text=f"{IC[icon]}    {mode}", anchor="w", height=50, corner_radius=12,
+                              fg_color="transparent", hover_color=CARD2, text_color=TEXT, font=self.F(16, "bold"),
+                              command=lambda m=mode: (self.sfx.play("nav"), self.select_mode(m)))
             b.pack(fill="x", pady=3)
+            self.nav_btns[page] = self.mode_btns[mode] = b
+        ctk.CTkFrame(self.nav, height=1, fg_color=BORDER).pack(fill="x", padx=8, pady=(14, 10))
+        for key, txt in (("conn", f"{IC['conn']}   Bağlantı"), ("settings", f"{IC['settings']}   Ayarlar"),
+                         ("log", f"{IC['log']}   Günlük")):
+            b = ctk.CTkButton(self.nav, text=txt, anchor="w", height=38, corner_radius=10,
+                              fg_color="transparent", hover_color=CARD2, text_color=MUTED,
+                              font=self.F(13, "bold"), command=lambda k=key: (self.sfx.play("nav"), self.show_page(k)))
+            b.pack(fill="x", pady=1)
             self.nav_btns[key] = b
         self.indicator = ctk.CTkFrame(self.nav, fg_color=ACCENT, width=4, height=24, corner_radius=2)
 
         bottom = ctk.CTkFrame(sb, fg_color="transparent")
         bottom.pack(side="bottom", fill="x", padx=18, pady=18)
-        # güncelleme bildirimi (yeni sürüm varsa görünür)
         self.upd_box = ctk.CTkFrame(sb, fg_color=PILL_READY, corner_radius=12)
         self.upd_lbl = ctk.CTkLabel(self.upd_box, text="", font=self.F(12, "bold"), text_color=ACCENT,
                                     justify="left", anchor="w")
@@ -933,20 +955,20 @@ class App(ctk.CTk):
         self.button(self.upd_box, "İndir", lambda: webbrowser.open(RELEASES_URL), "primary",
                     height=32, font=self.F(12, "bold")).pack(fill="x", padx=12, pady=(0, 12))
 
-        ctk.CTkLabel(bottom, text="TEMA", font=self.F(11, "bold"), text_color=MUTED).pack(anchor="w")
-        self.segmented(bottom, ["Koyu", "Açık"], self.v_theme, self.set_theme).pack(fill="x", pady=(4, 12))
-        self.switch(bottom, "Ses efektleri", self.v_sfx, self._sfx_changed).pack(anchor="w", pady=(0, 14))
-
-        ctk.CTkFrame(bottom, height=1, fg_color=BORDER).pack(fill="x", pady=(0, 12))
-        self.lbl_scrcpy = ctk.CTkLabel(bottom, text="Kontrol ediliyor...", font=self.F(12), text_color=MUTED,
+        row = ctk.CTkFrame(bottom, fg_color="transparent")
+        row.pack(fill="x", pady=(0, 10))
+        self.segmented(row, ["Koyu", "Açık"], self.v_theme, self.set_theme).pack(side="left", fill="x", expand=True)
+        self.switch(bottom, "Ses efektleri", self.v_sfx, self._sfx_changed).pack(anchor="w", pady=(0, 12))
+        ctk.CTkFrame(bottom, height=1, fg_color=BORDER).pack(fill="x", pady=(0, 10))
+        self.lbl_scrcpy = ctk.CTkLabel(bottom, text="Kontrol ediliyor...", font=self.F(11), text_color=MUTED,
                                        anchor="w", justify="left", wraplength=190)
         self.lbl_scrcpy.pack(anchor="w")
         self.dl_bar = ctk.CTkProgressBar(bottom, height=6, progress_color=ACCENT, fg_color=CARD2)
         self.dl_bar.set(0)
-        self.btn_dl = self.button(bottom, "scrcpy indir / güncelle", self.download_scrcpy, height=34,
+        self.btn_dl = self.button(bottom, "scrcpy indir / güncelle", self.download_scrcpy, height=32,
                                   font=self.F(12, "bold"))
         self.btn_dl.pack(fill="x", pady=(8, 0))
-        self.button(bottom, "Dosyadan kur…", self.install_from_file, height=30,
+        self.button(bottom, "Dosyadan kur…", self.install_from_file, height=28,
                     font=self.F(11, "bold")).pack(fill="x", pady=(6, 0))
 
     def _move_indicator(self, key, animate=True):
@@ -960,6 +982,25 @@ class App(ctk.CTk):
             return
         self.animate(260, lambda t: self.indicator.place(x=0, y=int(y_from + (y_to - y_from) * t)),
                      ease=ease_in_out)
+
+    def _paint_nav(self):
+        src = self.v_source.get()
+        for mode, b in self.mode_btns.items():
+            on = mode == src
+            b.configure(fg_color=ACCENT if on else "transparent", hover_color=ACCENT_H if on else CARD2,
+                        text_color="#ffffff" if on else TEXT)
+        for key in ("conn", "settings", "log"):
+            on = key == self.page
+            self.nav_btns[key].configure(fg_color=CARD2 if on else "transparent",
+                                         text_color=ACCENT if on else MUTED)
+
+    def select_mode(self, mode, animate=True):
+        """Ekran / Kamera / Mikrofon: modu seç ve o modun sayfasını aç."""
+        changed = self.v_source.get() != mode
+        self.v_source.set(mode)
+        self.show_page(self.MODE_PAGE[mode], animate)
+        if changed:
+            self._live_change(f"Mod: {mode}")
 
     # ================= ana alan
     def _build_main(self):
@@ -975,42 +1016,37 @@ class App(ctk.CTk):
         self.h_title.grid(row=0, column=0, sticky="w")
         self.h_sub = ctk.CTkLabel(head, text="", font=self.F(13), text_color=MUTED, anchor="w")
         self.h_sub.grid(row=1, column=0, sticky="w")
-        # ne yansıtılsın: telefon ekranı mı, kamerası mı?
-        mode = ctk.CTkFrame(head, fg_color="transparent")
-        mode.grid(row=0, column=1, rowspan=2, sticky="e")
-        ctk.CTkLabel(mode, text="KAYNAK", font=self.F(11, "bold"), text_color=MUTED).pack(anchor="e")
-        self.SRC_LABELS = {"Ekran": f"{IC['phone']}  Ekran", "Kamera": f"{IC['camera']}  Kamera",
-                           "Mikrofon": f"{IC['mic']}  Mikrofon"}
-        self.seg_source = self.segmented(mode, list(self.SRC_LABELS.values()), tk.StringVar(), self._source_changed)
-        self.seg_source.configure(width=330)
-        self.seg_source.pack(pady=(2, 0))
-        self.seg_source.set(self.SRC_LABELS.get(self.v_source.get(), self.SRC_LABELS["Ekran"]))
 
         self.container = ctk.CTkFrame(m, fg_color="transparent")
         self.container.grid(row=1, column=0, sticky="nsew")
+        self.heroes = {}
         self.pages = {
-            "conn": self._build_conn_page(self.container),
+            "screen": self._build_screen_page(self.container),
             "camera": self._build_camera_page(self.container),
+            "mic": self._build_mic_page(self.container),
+            "conn": self._build_conn_page(self.container),
             "settings": self._build_settings_page(self.container),
             "log": self._build_log_page(self.container),
         }
         self._build_actionbar(m)
 
     PAGE_INFO = {
+        "screen": ("Ekran", "Telefon ekranını bilgisayara yansıt"),
+        "camera": ("Kamera", "Telefon kamerasını monitörde canlı izle"),
+        "mic": ("Mikrofon", "Telefonu bilgisayarın mikrofonu gibi kullan"),
         "conn": ("Bağlantı", "Telefonunu kablosuz ya da USB ile bağla"),
-        "camera": ("Kamera & Mikrofon", "Telefon kamerasını ya da mikrofonunu kullan, istersen kaydet"),
-        "settings": ("Ayarlar", "Görüntü, ses ve pencere tercihleri"),
+        "settings": ("Ayarlar", "Kalite, kayıt, pencere ve gelişmiş seçenekler"),
         "log": ("Günlük", "Ayrıntılı işlem kaydı — sorun olursa buradakini gönder"),
     }
 
     def show_page(self, key, animate=True):
         if key == self.page:
+            self._paint_nav()
             return
         old = self.pages.get(self.page)
         new = self.pages[key]
         self.page = key
-        for k, b in self.nav_btns.items():
-            b.configure(fg_color=CARD2 if k == key else "transparent", text_color=ACCENT if k == key else TEXT)
+        self._paint_nav()
         self._move_indicator(key, animate)
         title, sub = self.PAGE_INFO[key]
         self.h_title.configure(text=title)
@@ -1022,6 +1058,217 @@ class App(ctk.CTk):
             return
         new.place(relx=0.05, rely=0, relwidth=1, relheight=1)
         self.animate(260, lambda t: new.place(relx=0.05 * (1 - t), rely=0, relwidth=1, relheight=1))
+
+    # ================= yeni bileşenler: durum kartı ve seçim kutucukları
+    def hero(self, parent, mode, icon, need):
+        """Mod sayfasının üstündeki durum kartı: büyük simge, durum, gereksinim, bağlan butonu."""
+        f = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=16, border_width=1, border_color=BORDER)
+        f.columnconfigure(1, weight=1)
+        cv = tk.Canvas(f, width=76, height=76, highlightthickness=0, bg=mc(CARD))
+        cv.grid(row=0, column=0, rowspan=2, padx=(18, 14), pady=14)
+        st = ctk.CTkLabel(f, text="", font=self.F(18, "bold"), text_color=TEXT, anchor="w")
+        st.grid(row=0, column=1, sticky="sw", pady=(18, 0))
+        sub = ctk.CTkLabel(f, text=need, font=self.F(12), text_color=MUTED, anchor="w", justify="left")
+        sub.grid(row=1, column=1, sticky="nw", pady=(2, 18))
+        btn = self.button(f, "Telefon bağla  →", lambda: self.show_page("conn"), "primary", width=170, height=40)
+        self.heroes[mode] = dict(cv=cv, st=st, btn=btn, icon=icon, text=None, btn_on=None)
+        return f
+
+    def _draw_mode_icon(self, cv, icon, active, now):
+        cv.configure(bg=mc(CARD))
+        cv.delete("all")
+        cx = cy = 38
+        if active:   # yayın sırasında dışa doğru dalgalar
+            for k in range(2):
+                ph = (now / 1.6 + k / 2) % 1
+                r = 30 + ph * 8
+                cv.create_oval(cx - r, cy - r, cx + r, cy + r, outline=lerp_color(RED, CARD, ph), width=2)
+        fill = mc(RED) if active else mc(ACCENT)
+        cv.create_oval(cx - 30, cy - 30, cx + 30, cy + 30, fill=fill, outline="")
+        w = "#ffffff"
+        if icon == "phone":
+            cv.create_rectangle(cx - 10, cy - 17, cx + 10, cy + 17, outline=w, width=3)
+            cv.create_line(cx - 3, cy + 11, cx + 3, cy + 11, fill=w, width=3)
+        elif icon == "camera":
+            cv.create_rectangle(cx - 17, cy - 9, cx + 11, cy + 13, outline=w, width=3)
+            cv.create_polygon(cx + 11, cy - 2, cx + 19, cy - 8, cx + 19, cy + 12, cx + 11, cy + 6, fill=w)
+            cv.create_oval(cx - 9, cy - 3, cx + 3, cy + 9, outline=w, width=2)
+        else:   # mikrofon
+            cv.create_oval(cx - 7, cy - 18, cx + 7, cy - 4, fill=w, outline="")
+            cv.create_rectangle(cx - 7, cy - 11, cx + 7, cy + 3, fill=w, outline="")
+            cv.create_oval(cx - 7, cy - 4, cx + 7, cy + 10, fill=w, outline="")
+            cv.create_arc(cx - 13, cy - 8, cx + 13, cy + 14, start=200, extent=140, style="arc", outline=w, width=3)
+            cv.create_line(cx, cy + 14, cx, cy + 20, fill=w, width=3)
+            cv.create_line(cx - 7, cy + 20, cx + 7, cy + 20, fill=w, width=3)
+
+    def tiles(self, parent, options, var, cmd=None, cols=3, wrap=190):
+        """Açıklamalı seçim kutucukları: (değer, başlık, açıklama)."""
+        frame = ctk.CTkFrame(parent, fg_color="transparent")
+        for c in range(cols):
+            frame.columnconfigure(c, weight=1, uniform=f"tile{id(frame)}")
+        items = {}
+
+        def paint(*_):
+            cur = var.get()
+            for val, (box, t) in items.items():
+                sel = val == cur
+                box.configure(fg_color=PILL_READY if sel else CARD2, border_color=ACCENT if sel else BORDER)
+                t.configure(text_color=ACCENT if sel else TEXT)
+
+        def choose(val):
+            if var.get() != val:
+                self.sfx.play("nav")
+                var.set(val)
+                if cmd:
+                    cmd(val)
+
+        def hover(val, on):
+            if var.get() != val:
+                items[val][0].configure(border_color=MUTED if on else BORDER)
+
+        for i, (val, title, desc) in enumerate(options):
+            box = ctk.CTkFrame(frame, corner_radius=12, border_width=2, fg_color=CARD2, border_color=BORDER)
+            box.grid(row=i // cols, column=i % cols, sticky="nsew", padx=4, pady=4)
+            t = ctk.CTkLabel(box, text=title, font=self.F(14, "bold"), text_color=TEXT, anchor="w")
+            t.pack(fill="x", padx=14, pady=(12, 0))
+            d = ctk.CTkLabel(box, text=desc, font=self.F(12), text_color=MUTED, anchor="w", justify="left",
+                             wraplength=wrap)
+            d.pack(fill="x", padx=14, pady=(2, 12))
+            for w in (box, t, d):
+                w.bind("<Button-1>", lambda e, v=val: choose(v))
+                w.bind("<Enter>", lambda e, v=val: hover(v, True))
+                w.bind("<Leave>", lambda e, v=val: hover(v, False))
+            items[val] = (box, t)
+        var.trace_add("write", paint)
+        paint()
+        return frame
+
+    def label(self, parent, text):
+        return ctk.CTkLabel(parent, text=text, font=self.F(12, "bold"), text_color=MUTED, anchor="w")
+
+    def hint(self, parent, text):
+        return ctk.CTkLabel(parent, text=text, font=self.F(11), text_color=MUTED, anchor="w", justify="left")
+
+    # ---------- Ekran
+    def _build_screen_page(self, parent):
+        p = ctk.CTkScrollableFrame(parent, fg_color="transparent", scrollbar_button_color=BORDER)
+        p.columnconfigure(0, weight=1)
+        self.hero(p, "Ekran", "phone", "Ekran ve telefonun sesi bilgisayara gelir. Android 5+ (ses için 11+)").grid(
+            row=0, column=0, sticky="ew")
+        f, body = self.card(p, "Nasıl kullanacaksın?")
+        f.grid(row=1, column=0, sticky="ew", pady=(14, 0))
+        self.tiles(body, [("Normal paylaşım", "Normal paylaşım", "Telefonu fare ve klavyeyle bilgisayardan kullan."),
+                          ("Oyun yayını · Kablolu", "Oyun / yayın", "Yüksek kalite, OBS için. Pencereye tıklamak oyunu etkilemez."),
+                          ("Zayıf Wi-Fi", "Zayıf Wi‑Fi", "Görüntü takılıyorsa: daha düşük kalite, daha akıcı.")],
+                   self.v_preset, self.apply_preset).pack(fill="x")
+        self.hint(body, "Çözünürlük, kare hızı ve bit hızını Ayarlar'dan elle de değiştirebilirsin.").pack(
+            fill="x", padx=4, pady=(8, 0))
+        f, body = self.card(p, "Seçenekler")
+        f.grid(row=2, column=0, sticky="ew", pady=(14, 0))
+        body.columnconfigure((0, 1), weight=1, uniform="so")
+        self.switch(body, "Telefonun sesini bilgisayarda çal", self.v_audio).grid(row=0, column=0, sticky="w")
+        self.switch(body, "Telefon ekranını kapat (pil tasarrufu)", self.v_screen_off,
+                    lambda: self._live_change("Ekran ayarı değişti")).grid(row=0, column=1, sticky="w")
+        self.hint(body, "Ekranı kapatma sadece 'Normal paylaşım'da çalışır.").grid(
+            row=1, column=1, sticky="w", pady=(4, 0))
+        return p
+
+    # ---------- Kamera
+    CAM_RES = {"720p": "1280", "1080p": "1920", "1440p": "2560", "4K": "3840"}
+    CAM_FACING = {"Arka": "back", "Ön": "front", "Harici": "external"}
+
+    def _build_camera_page(self, parent):
+        p = ctk.CTkScrollableFrame(parent, fg_color="transparent", scrollbar_button_color=BORDER)
+        p.columnconfigure((0, 1), weight=1, uniform="cp")
+        self.hero(p, "Kamera", "camera", "Kamera görüntüsü monitörde açılır, istersen kaydedilir. Android 12+").grid(
+            row=0, column=0, columnspan=2, sticky="ew")
+        f, body = self.card(p, "Hangi kamera?")
+        f.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        self.tiles(body, [("Arka", "Arka kamera", "Telefonun ana kamerası."),
+                          ("Ön", "Ön kamera", "Selfie kamerası; görüntü ayna gibi gösterilir."),
+                          ("Harici", "Harici kamera", "Telefona takılı USB kamera (destekleyen telefonlarda).")],
+                   self.v_facing, lambda v: self._live_change("Kamera değişti")).pack(fill="x")
+
+        f, body = self.card(p, "Görüntü")
+        f.grid(row=2, column=0, sticky="nsew", pady=(14, 0), padx=(0, 7))
+        self.label(body, "Kalite").pack(fill="x")
+        self.segmented(body, list(self.CAM_RES), self.v_cam_res,
+                       lambda v: self._live_change("Kamera kalitesi değişti")).pack(fill="x", pady=(4, 12))
+        self.label(body, "Akıcılık (kare/saniye)").pack(fill="x")
+        self.segmented(body, ["30", "60", "120"], self.v_cam_fps,
+                       lambda v: self._live_change("Kare hızı değişti")).pack(fill="x", pady=(4, 4))
+        self.hint(body, "120 her telefonda çalışmaz; olmazsa 60 seç.").pack(fill="x")
+
+        f, body = self.card(p, "Seçenekler")
+        f.grid(row=2, column=1, sticky="nsew", pady=(14, 0), padx=(7, 0))
+        self.switch(body, "Mikrofon sesini de al", self.v_audio).pack(anchor="w")
+        self.switch(body, "Feneri (flaş) yak", self.v_torch,
+                    lambda: self._live_change("Fener ayarı değişti")).pack(anchor="w", pady=(12, 0))
+        self.switch(body, "Ön kamerayı ayna gibi göster", self.v_mirror,
+                    lambda: self._live_change("Ayna ayarı değişti")).pack(anchor="w", pady=(12, 0))
+        self.hint(body, "Ayna sadece ekrandaki görüntüyü çevirir;\nkayıt normal yönde olur.").pack(
+            fill="x", pady=(4, 0))
+        return p
+
+    # ---------- Mikrofon
+    MIC_FORMATS = {"mp3": "Her yerde açılır, küçük dosya.",
+                   "wav": "Sıkıştırmasız; düzenleme için en iyisi.",
+                   "flac": "Kayıpsız ve wav'dan küçük.",
+                   "opus": "En küçük dosya, yüksek kalite."}
+    NR_CHOICES = ["Otomatik", "Kapalı", "Hafif", "Orta", "Güçlü"]
+
+    def _build_mic_page(self, parent):
+        p = ctk.CTkScrollableFrame(parent, fg_color="transparent", scrollbar_button_color=BORDER)
+        p.columnconfigure((0, 1), weight=1, uniform="mp")
+        self.hero(p, "Mikrofon", "mic", "Görüntü yok, sadece telefonun mikrofonu. Android 11+").grid(
+            row=0, column=0, columnspan=2, sticky="ew")
+        f, body = self.card(p, "Ses profili", "Telefonun mikrofon ayarını ve kaydın nasıl iyileştirileceğini belirler")
+        f.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        self.tiles(body, [(k, k, v["desc"]) for k, v in ys.PROFILES.items()], self.v_mic_profile,
+                   lambda v: (self._mic_type_info(), self._live_change("Ses profili değişti")), cols=3).pack(fill="x")
+
+        f, body = self.card(p, "Dinleme")
+        f.grid(row=2, column=0, sticky="nsew", pady=(14, 0), padx=(0, 7))
+        self.switch(body, "Sesi bilgisayardan dinle", self.v_mic_listen,
+                    lambda: self._live_change("Dinleme ayarı değişti")).pack(anchor="w")
+        self.hint(body, "Hoparlörden dinlerken yankı olabilir; kulaklık kullan.\n"
+                        "Sadece kayıt alacaksan kapatabilirsin.\n\n"
+                        "Canlı dinlerken telefonun kendi gürültü engellemesi\n"
+                        "çalışır; kayıtlar ayrıca bilgisayarda temizlenir.").pack(fill="x", pady=(6, 0))
+
+        f, body = self.card(p, "Kayıt")
+        f.grid(row=2, column=1, sticky="nsew", pady=(14, 0), padx=(7, 0))
+        self.label(body, "Arka plan gürültüsü temizleme").pack(fill="x")
+        self.segmented(body, self.NR_CHOICES, self.v_mic_nr, lambda v: self._mic_type_info()).pack(
+            fill="x", pady=(4, 4))
+        self.lbl_nr_info = self.hint(body, "")
+        self.lbl_nr_info.pack(fill="x", pady=(0, 10))
+        self.label(body, "Dosya biçimi").pack(fill="x")
+        self.segmented(body, list(self.MIC_FORMATS), self.v_mic_fmt, lambda v: self._mic_type_info()).pack(
+            fill="x", pady=(4, 4))
+        self.lbl_fmt_info = self.hint(body, "")
+        self.lbl_fmt_info.pack(fill="x")
+        self.hint(body, f"Kaydetmek için alttaki \"{IC['rec']} Kaydet\" anahtarını aç.").pack(fill="x", pady=(8, 0))
+        self._mic_type_info()
+        return p
+
+    def _mic_type_info(self):
+        prof = ys.PROFILES.get(self.v_mic_profile.get(), ys.PROFILES["Doğal"])
+        nr = self.v_mic_nr.get()
+        eff = prof["nr"] if nr == "Otomatik" else nr
+        if hasattr(self, "lbl_nr_info"):
+            self.lbl_nr_info.configure(text=f"Otomatik: profile göre ({prof['nr']}). Şu an: {eff}.")
+        if hasattr(self, "lbl_fmt_info"):
+            self.lbl_fmt_info.configure(text=self.MIC_FORMATS.get(self.v_mic_fmt.get(), ""))
+
+    def _pick_record_dir(self):
+        from tkinter import filedialog
+        d = filedialog.askdirectory(initialdir=self.e_recdir.get().strip() or default_video_dir(),
+                                    title="Kayıt klasörünü seç")
+        if d:
+            self.e_recdir.delete(0, "end")
+            self.e_recdir.insert(0, d)
+            self.collect_cfg()
 
     # ---------- Bağlantı sayfası
     def _build_conn_page(self, parent):
@@ -1080,73 +1327,53 @@ class App(ctk.CTk):
             row=2, column=1, sticky="ew", padx=(5, 0), pady=(8, 0))
         return p
 
-    # ---------- Kamera & Mikrofon sayfası
-    CAM_RES = {"720p": "1280", "1080p": "1920", "1440p": "2560", "4K": "3840"}
-    CAM_FACING = {"Arka": "back", "Ön": "front", "Harici": "external"}
-
-    def _build_camera_page(self, parent):
+    # ---------- Ayarlar sayfası
+    def _build_settings_page(self, parent):
         p = ctk.CTkScrollableFrame(parent, fg_color="transparent", scrollbar_button_color=BORDER)
-        p.columnconfigure((0, 1), weight=1, uniform="cam")
+        p.columnconfigure((0, 1), weight=1, uniform="s")
 
-        f, body = self.card(p, "Telefon kamerası", "Kamerayı monitörde canlı izle (Android 12+)")
-        f.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
-        self.lbl_cam_hint = ctk.CTkLabel(f.head, text="", font=self.F(11, "bold"), corner_radius=8, height=22)
-        self.lbl_cam_hint.pack(side="right")
-        for lbl, var, vals in (("Kamera", self.v_facing, list(self.CAM_FACING)),
-                               ("Çözünürlük", self.v_cam_res, list(self.CAM_RES)),
-                               ("Kare hızı (FPS)", self.v_cam_fps, ["30", "60", "120"])):
-            ctk.CTkLabel(body, text=lbl, font=self.F(12, "bold"), text_color=MUTED, anchor="w").pack(fill="x")
-            self.segmented(body, vals, var, lambda v: self._live_change("Kamera ayarı değişti")).pack(
-                fill="x", pady=(4, 12))
-        ctk.CTkLabel(body, text="120 FPS yüksek hızlı mod kullanır; her telefon desteklemez.",
-                     font=self.F(11), text_color=MUTED, anchor="w").pack(fill="x")
+        f, body = self.card(p, "Ekran görüntüsü", "Ekran modunun kalite ayarları")
+        f.grid(row=0, column=0, rowspan=2, sticky="nsew", padx=(0, 7))
+        self.label(body, "Hazır ayar").pack(fill="x")
+        ctk.CTkOptionMenu(body, values=list(PRESETS), variable=self.v_preset, command=self.apply_preset,
+                          height=38, corner_radius=10, fg_color=CARD2, button_color=ACCENT,
+                          button_hover_color=ACCENT_H, text_color=TEXT, font=self.F(13),
+                          dropdown_font=self.F(13)).pack(fill="x", pady=(4, 14))
+        for lbl, var, vals in (("Çözünürlük (uzun kenar)", self.v_size, ["1024", "1280", "1600", "1920", "2400"]),
+                               ("Kare hızı (FPS)", self.v_fps, ["30", "60", "90", "120"]),
+                               ("Kodek", self.v_codec, ["h264", "h265"])):
+            self.label(body, lbl).pack(fill="x")
+            self.segmented(body, vals, var, lambda v: self._custom()).pack(fill="x", pady=(4, 14))
+        r = ctk.CTkFrame(body, fg_color="transparent")
+        r.pack(fill="x")
+        self.label(r, "Bit hızı").pack(side="left")
+        self.lbl_br = ctk.CTkLabel(r, text="", font=self.F(12, "bold"), text_color=ACCENT)
+        self.lbl_br.pack(side="right")
+        ctk.CTkSlider(body, from_=2, to=24, number_of_steps=22, variable=self.v_bitrate, height=18,
+                      progress_color=ACCENT, button_color=ACCENT, button_hover_color=ACCENT_H, fg_color=CARD2,
+                      command=lambda v: (self._update_br(), self._custom())).pack(fill="x", pady=(6, 0))
+        self._update_br()
 
-        f, body = self.card(p, "Kamera seçenekleri")
+        f, body = self.card(p, "Ekran sesi")
         f.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
-        self.switch(body, "Fener (flaş) açık başlasın", self.v_torch,
-                    lambda: self._live_change("Fener ayarı değişti")).pack(anchor="w")
-        self.switch(body, "Ön kamerada önizlemeyi aynala", self.v_mirror,
-                    lambda: self._live_change("Ayna ayarı değişti")).pack(anchor="w", pady=(10, 0))
-        ctk.CTkLabel(body, text="Ayna sadece monitördeki görüntüyü çevirir;\nkayıt her zaman doğru yönde olur.",
-                     font=self.F(11), text_color=MUTED, justify="left", anchor="w").pack(fill="x", pady=(4, 10))
-        ctk.CTkLabel(body, text=f"Ses: alttaki \"{IC['audio']} Ses\" anahtarı açıksa\ntelefonun mikrofonu kullanılır.",
-                     font=self.F(11), text_color=MUTED, justify="left", anchor="w").pack(fill="x")
+        self.switch(body, "Ses telefonda da çalsın (Android 13+)", self.v_dup,
+                    lambda: self._live_change("Ses modu değişti")).pack(anchor="w")
+        self.hint(body, "Bazı oyun ve uygulamalar bu modda sesini vermez;\n"
+                        "ses gelmezse kapat.").pack(fill="x", pady=(6, 0))
 
-        f, body = self.card(p, "Telefon mikrofonu", "Sadece ses: telefonu bilgisayarın mikrofonu gibi kullan (Android 11+)")
-        f.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(14, 0))
-        self.lbl_mic_hint = ctk.CTkLabel(f.head, text="", font=self.F(11, "bold"), corner_radius=8, height=22)
-        self.lbl_mic_hint.pack(side="right")
-        body.columnconfigure((0, 1), weight=1, uniform="mic")
-        left = ctk.CTkFrame(body, fg_color="transparent")
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
-        right = ctk.CTkFrame(body, fg_color="transparent")
-        right.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
-        ctk.CTkLabel(left, text="Mikrofon ayarı", font=self.F(12, "bold"), text_color=MUTED, anchor="w").pack(fill="x")
-        self.segmented(left, list(self.MIC_TYPES), self.v_mic_type,
-                       lambda v: (self._mic_type_info(), self._live_change("Mikrofon ayarı değişti"))).pack(
-            fill="x", pady=(4, 4))
-        self.lbl_mic_info = ctk.CTkLabel(left, text="", font=self.F(11), text_color=MUTED, anchor="w", justify="left")
-        self.lbl_mic_info.pack(fill="x", pady=(0, 10))
-        self.switch(left, "Bilgisayardan dinle", self.v_mic_listen,
-                    lambda: self._live_change("Dinleme ayarı değişti")).pack(anchor="w")
-        ctk.CTkLabel(left, text="Hoparlörden dinlerken yankı/ötme olabilir, kulaklık kullan.\n"
-                                "OBS/Discord'da kullanacaksan açık kalmalı.",
-                     font=self.F(11), text_color=MUTED, anchor="w", justify="left").pack(fill="x", pady=(4, 0))
-        ctk.CTkLabel(right, text="Ses kaydı biçimi", font=self.F(12, "bold"), text_color=MUTED, anchor="w").pack(fill="x")
-        self.segmented(right, list(self.MIC_FORMATS), self.v_mic_fmt, lambda v: self._mic_type_info()).pack(
-            fill="x", pady=(4, 4))
-        self.lbl_fmt_info = ctk.CTkLabel(right, text="", font=self.F(11), text_color=MUTED, anchor="w", justify="left")
-        self.lbl_fmt_info.pack(fill="x", pady=(0, 10))
-        ctk.CTkLabel(right, text="Ses kalitesi (kbps)", font=self.F(12, "bold"), text_color=MUTED, anchor="w").pack(fill="x")
-        self.seg_mic_br = self.segmented(right, ["128", "192", "256", "320"], self.v_mic_br)
-        self.seg_mic_br.pack(fill="x", pady=(4, 0))
-        self._mic_type_info()
+        f, body = self.card(p, "Pencere")
+        f.grid(row=1, column=1, sticky="nsew", padx=(7, 0), pady=(14, 0))
+        self.label(body, "Pencere adı (OBS'de bu seçilir)").pack(fill="x")
+        self.e_title = self.entry(body, "Yansit")
+        self.e_title.insert(0, self.cfg["window_title"])
+        self.e_title.pack(fill="x", pady=(4, 12))
+        self.switch(body, "Hep üstte", self.v_top).pack(anchor="w")
+        self.switch(body, "Çerçevesiz", self.v_border).pack(anchor="w", pady=(10, 0))
 
-        f, body = self.card(p, "Kayıt", "Ekran, kamera ya da mikrofon — alttaki \"Kaydet\" anahtarı açıkken dosyaya kaydedilir")
+        f, body = self.card(p, "Kayıt", "Ekran, kamera ve mikrofon kayıtları")
         f.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0))
         body.columnconfigure(0, weight=1)
-        ctk.CTkLabel(body, text="Kayıt klasörü", font=self.F(12, "bold"), text_color=MUTED, anchor="w").grid(
-            row=0, column=0, columnspan=3, sticky="w")
+        self.label(body, "Kayıt klasörü").grid(row=0, column=0, columnspan=3, sticky="w")
         self.e_recdir = self.entry(body, default_video_dir())
         self.e_recdir.insert(0, self.cfg["record_dir"] or default_video_dir())
         self.e_recdir.grid(row=1, column=0, sticky="ew", pady=(4, 0))
@@ -1158,132 +1385,40 @@ class App(ctk.CTk):
         row.columnconfigure((0, 1), weight=1, uniform="rec")
         left = ctk.CTkFrame(row, fg_color="transparent")
         left.grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(left, text="Video biçimi", font=self.F(12, "bold"), text_color=MUTED).pack(side="left", padx=(0, 10))
+        self.label(left, "Video biçimi").pack(side="left", padx=(0, 10))
         self.segmented(left, ["mp4", "mkv"], self.v_rec_fmt).pack(side="left")
-        self.switch(row, "Kaydederken monitörde göster", self.v_preview).grid(row=0, column=1, sticky="w")
-        ctk.CTkLabel(body, text="mp4 her yerde açılır; mkv bağlantı kesilse bile bozulmaz. Mikrofon kayıtları "
-                                "yukarıdaki ses biçimini kullanır.",
-                     font=self.F(11), text_color=MUTED, anchor="w").grid(row=3, column=0, columnspan=3,
-                                                                       sticky="w", pady=(8, 0))
+        self.switch(row, "Kaydederken görüntüyü göster", self.v_preview).grid(row=0, column=1, sticky="w")
+        self.hint(body, "mp4 her yerde açılır; mkv bağlantı kesilse bile bozulmaz. "
+                        "Mikrofon kayıt biçimi Mikrofon sayfasında.").grid(row=3, column=0, columnspan=3,
+                                                                          sticky="w", pady=(8, 0))
+
+        f, body = self.card(p, "Davranış")
+        f.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        body.columnconfigure((0, 1), weight=1, uniform="d")
+        for i, (t, v) in enumerate((("PC'den kontrolü kapat (sadece izle)", self.v_noctl),
+                                    ("Telefon uykuya geçmesin", self.v_awake),
+                                    ("Koparsa otomatik yeniden bağlan", self.v_reconn))):
+            self.switch(body, t, v).grid(row=i // 2, column=i % 2, sticky="w", pady=5)
+
         self.e_v4l2 = None
+        r = 4
         if IS_LINUX:
             f, body = self.card(p, "Sanal webcam (Linux)",
                                 "Kamerayı OBS, Zoom, Discord vb. uygulamalarda webcam olarak kullan")
-            f.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+            f.grid(row=r, column=0, columnspan=2, sticky="ew", pady=(14, 0))
             body.columnconfigure(1, weight=1)
             self.switch(body, "Sanal webcam'e gönder", self.v_v4l2).grid(row=0, column=0, sticky="w", padx=(0, 14))
             self.e_v4l2 = self.entry(body, "/dev/video10")
             self.e_v4l2.insert(0, self.cfg["v4l2_dev"])
             self.e_v4l2.grid(row=0, column=1, sticky="ew")
-            ctk.CTkLabel(body, justify="left", anchor="w", font=self.F(11), text_color=MUTED, text=(
-                "Bir kez kurulum (Fedora, RPM Fusion gerekir):\n"
-                "  sudo dnf install akmod-v4l2loopback\n"
-                "  sudo modprobe v4l2loopback video_nr=10 card_label=Yansit exclusive_caps=1"
-            )).grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        self._update_cam_hint()
-        return p
+            self.hint(body, "Bir kez kurulum (Fedora, RPM Fusion gerekir):\n"
+                            "  sudo dnf install akmod-v4l2loopback\n"
+                            "  sudo modprobe v4l2loopback video_nr=10 card_label=Yansit exclusive_caps=1").grid(
+                row=1, column=0, columnspan=2, sticky="w", pady=(8, 0))
+            r += 1
 
-    MIC_TYPES = {"Normal": "mic", "Konuşma": "mic-voice-communication",
-                 "Video": "mic-camcorder", "Ham": "mic-unprocessed"}
-    MIC_TYPE_INFO = {"Normal": "Telefonun standart mikrofonu.",
-                     "Konuşma": "Yankı önleme ve otomatik ses seviyesi; podcast/sohbet için.",
-                     "Video": "Video çekimine göre ayarlı; kamerayla aynı yönde.",
-                     "Ham": "İşlenmemiş ses; sonradan düzenleyecekler için (her telefonda yok)."}
-    # biçim → (scrcpy ses kodeki, açıklama)
-    MIC_FORMATS = {"m4a": ("aac", "Her yerde açılır (AAC)."),
-                   "opus": ("opus", "Çok küçük dosya, yüksek kalite."),
-                   "wav": ("raw", "Sıkıştırmasız; düzenleme için en iyisi, büyük dosya."),
-                   "flac": ("flac", "Kayıpsız sıkıştırma; wav'dan küçük.")}
-
-    def _mic_type_info(self):
-        self.lbl_mic_info.configure(text=self.MIC_TYPE_INFO.get(self.v_mic_type.get(), ""))
-        fmt = self.v_mic_fmt.get()
-        self.lbl_fmt_info.configure(text=self.MIC_FORMATS.get(fmt, ("", ""))[1])
-        lossless = fmt in ("wav", "flac")
-        self.seg_mic_br.configure(state="disabled" if lossless else "normal")
-
-    def _pick_record_dir(self):
-        from tkinter import filedialog
-        d = filedialog.askdirectory(initialdir=self.e_recdir.get().strip() or default_video_dir(),
-                                    title="Kayıt klasörünü seç")
-        if d:
-            self.e_recdir.delete(0, "end")
-            self.e_recdir.insert(0, d)
-            self.collect_cfg()
-
-    def _update_cam_hint(self):
-        src = self.v_source.get()
-        for lbl, mine in ((self.lbl_cam_hint, "Kamera"), (self.lbl_mic_hint, "Mikrofon")):
-            on = src == mine
-            lbl.configure(text="  ● KULLANILIYOR  " if on else f"  Kaynak: {src}  ",
-                          fg_color=PILL_OK if on else CARD2, text_color=GREEN if on else MUTED)
-
-    def _source_changed(self, value):
-        src = next((k for k, v in self.SRC_LABELS.items() if v == value), "Ekran")
-        self.v_source.set(src)
-        self._update_cam_hint()
-        if src != "Ekran" and self.page != "camera":
-            what = "kamerası" if src == "Kamera" else "mikrofonu"
-            self.toast(f"Kaynak: telefon {what} — ayarlar 'Kamera & Mikrofon' sayfasında", "info")
-        self._live_change(f"Kaynak: {src}")
-
-    # ---------- Ayarlar sayfası
-    def _build_settings_page(self, parent):
-        p = ctk.CTkScrollableFrame(parent, fg_color="transparent", scrollbar_button_color=BORDER)
-        p.columnconfigure((0, 1), weight=1, uniform="s")
-
-        f, body = self.card(p, "Görüntü")
-        f.grid(row=0, column=0, rowspan=2, sticky="nsew", padx=(0, 7))
-        ctk.CTkLabel(body, text="Hazır ayar", font=self.F(12, "bold"), text_color=MUTED, anchor="w").pack(fill="x")
-        ctk.CTkOptionMenu(body, values=list(PRESETS), variable=self.v_preset, command=self.apply_preset,
-                          height=38, corner_radius=10, fg_color=CARD2, button_color=ACCENT,
-                          button_hover_color=ACCENT_H, text_color=TEXT, font=self.F(13),
-                          dropdown_font=self.F(13)).pack(fill="x", pady=(4, 14))
-        for lbl, var, vals in (("Çözünürlük (uzun kenar)", self.v_size, ["1024", "1280", "1600", "1920", "2400"]),
-                               ("FPS", self.v_fps, ["30", "60", "90", "120"]),
-                               ("Kodek", self.v_codec, ["h264", "h265"])):
-            ctk.CTkLabel(body, text=lbl, font=self.F(12, "bold"), text_color=MUTED, anchor="w").pack(fill="x")
-            self.segmented(body, vals, var, lambda v: self._custom()).pack(fill="x", pady=(4, 14))
-        r = ctk.CTkFrame(body, fg_color="transparent")
-        r.pack(fill="x")
-        ctk.CTkLabel(r, text="Bit hızı", font=self.F(12, "bold"), text_color=MUTED).pack(side="left")
-        self.lbl_br = ctk.CTkLabel(r, text="", font=self.F(12, "bold"), text_color=ACCENT)
-        self.lbl_br.pack(side="right")
-        ctk.CTkSlider(body, from_=2, to=24, number_of_steps=22, variable=self.v_bitrate, height=18,
-                      progress_color=ACCENT, button_color=ACCENT, button_hover_color=ACCENT_H, fg_color=CARD2,
-                      command=lambda v: (self._update_br(), self._custom())).pack(fill="x", pady=(6, 0))
-        self._update_br()
-
-        f, body = self.card(p, "Ses", "Varsayılan: tüm ses PC'ye gelir, telefon susar")
-        f.grid(row=0, column=1, sticky="nsew", padx=(7, 0))
-        self.switch(body, "Telefon sesini PC'ye aktar", self.v_audio).pack(anchor="w")
-        self.switch(body, "Telefonda da çalsın (Android 13+)", self.v_dup,
-                    lambda: self._live_change("Ses modu değişti")).pack(anchor="w", pady=(10, 0))
-        ctk.CTkLabel(body, text="⚠ Bu modda bazı oyun/uygulamalar sesini engelleyebilir;\n"
-                                "ses gelmezse bu seçeneği kapatın.",
-                     font=self.F(11), text_color=AMBER, justify="left", anchor="w").pack(fill="x", pady=(6, 0))
-
-        f, body = self.card(p, "Pencere")
-        f.grid(row=1, column=1, sticky="nsew", padx=(7, 0), pady=(14, 0))
-        ctk.CTkLabel(body, text="Pencere adı (OBS'de bu seçilir)", font=self.F(12, "bold"), text_color=MUTED,
-                     anchor="w").pack(fill="x")
-        self.e_title = self.entry(body, "Yansit")
-        self.e_title.insert(0, self.cfg["window_title"])
-        self.e_title.pack(fill="x", pady=(4, 12))
-        self.switch(body, "Hep üstte", self.v_top).pack(anchor="w")
-        self.switch(body, "Çerçevesiz", self.v_border).pack(anchor="w", pady=(10, 0))
-
-        f, body = self.card(p, "Davranış")
-        f.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(14, 0))
-        body.columnconfigure((0, 1), weight=1, uniform="d")
-        for i, (t, v) in enumerate((("PC'den kontrolü kapat (sadece izle)", self.v_noctl),
-                                    ("Telefon ekranını kapat (görüntü PC'de)", self.v_screen_off),
-                                    ("Telefon uykuya geçmesin", self.v_awake),
-                                    ("Koparsa otomatik yeniden bağlan", self.v_reconn))):
-            self.switch(body, t, v).grid(row=i // 2, column=i % 2, sticky="w", pady=5)
-
-        f, body = self.card(p, "PC'den kontrol kısayolları")
-        f.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(14, 0))
+        f, body = self.card(p, "Ekran modunda PC'den kontrol kısayolları")
+        f.grid(row=r, column=0, columnspan=2, sticky="ew", pady=(14, 0))
         body.columnconfigure((0, 1), weight=1, uniform="k")
         keys = [("Sağ tık", "Geri"), ("Orta tık", "Ana ekran"), ("Alt+S", "Son uygulamalar"),
                 ("Alt+F", "Tam ekran"), ("Alt+R", "Döndür"), ("Alt+O", "Telefon ekranı kapat/aç"),
@@ -1296,7 +1431,7 @@ class App(ctk.CTk):
             ctk.CTkLabel(c, text=d, text_color=MUTED, font=self.F(12)).pack(side="left", padx=10)
         return p
 
-    # ---------- Kayıt sayfası
+    # ---------- Günlük sayfası
     def _build_log_page(self, parent):
         p = ctk.CTkFrame(parent, fg_color="transparent")
         f, body = self.card(p, "İşlem kaydı")
@@ -1311,35 +1446,33 @@ class App(ctk.CTk):
         self.button(r, "Temizle", self.clear_log, width=130).pack(side="right", padx=8)
         return p
 
-    # ---------- alt eylem çubuğu
+    # ---------- alt eylem çubuğu: cihaz, kaydet, başlat
     def _build_actionbar(self, parent):
         bar = ctk.CTkFrame(parent, fg_color=CARD, corner_radius=18, border_width=1, border_color=BORDER)
         bar.grid(row=2, column=0, sticky="ew", pady=(14, 0))
         bar.columnconfigure(1, weight=1)
-        st = ctk.CTkFrame(bar, fg_color="transparent", width=150)
+        st = ctk.CTkFrame(bar, fg_color="transparent")
         st.grid(row=0, column=0, padx=(16, 8), pady=14, sticky="w")
         self.dot = tk.Canvas(st, width=14, height=14, highlightthickness=0, bg=mc(CARD))
         self.dot.pack(side="left")
-        self.lbl_state = ctk.CTkLabel(st, text="Hazır", font=self.F(13, "bold"), text_color=TEXT, width=112,
+        self.lbl_state = ctk.CTkLabel(st, text="Hazır", font=self.F(13, "bold"), text_color=TEXT, width=150,
                                       anchor="w")
         self.lbl_state.pack(side="left", padx=(8, 0))
-
         self.cb_device = ctk.CTkComboBox(bar, variable=self.v_device, values=["Cihaz yok"], state="readonly",
                                          height=40, corner_radius=10, fg_color=CARD2, border_color=BORDER,
                                          button_color=BORDER, button_hover_color=ACCENT, text_color=TEXT,
                                          font=self.F(13), dropdown_font=self.F(13),
                                          command=lambda v: self.sfx.play("nav"))
         self.cb_device.grid(row=0, column=1, sticky="ew", pady=14)
-        self.switch(bar, f"{IC['audio']} Ses", self.v_audio).grid(row=0, column=2, padx=(12, 4))
         self.v_audio.trace_add("write", lambda *_: self._live_change("Ses " + ("açıldı" if self.v_audio.get() else "kapatıldı")))
         sw = self.switch(bar, f"{IC['rec']} Kaydet", self.v_record)
         sw.configure(progress_color=RED)
-        sw.grid(row=0, column=3, padx=(4, 12))
+        sw.grid(row=0, column=2, padx=(16, 12))
         self.v_record.trace_add("write", lambda *_: self._live_change("Kayıt " + ("açıldı" if self.v_record.get() else "kapatıldı")))
-        self.btn_main = ctk.CTkButton(bar, text="▶   BAŞLAT", width=150, height=46, corner_radius=12,
+        self.btn_main = ctk.CTkButton(bar, text="▶   BAŞLAT", width=160, height=46, corner_radius=12,
                                       fg_color=GREEN, hover_color=GREEN_H, text_color="#ffffff",
                                       font=self.F(15, "bold"), command=self.toggle_run)
-        self.btn_main.grid(row=0, column=4, padx=(0, 14), pady=12)
+        self.btn_main.grid(row=0, column=3, padx=(0, 14), pady=12)
 
     # ================= sürekli animasyonlar (durum noktası, radar, süre)
     def _tick(self):
@@ -1357,11 +1490,44 @@ class App(ctk.CTk):
                 self.lbl_state.configure(text=f"{word}  {el // 3600:02d}:{el % 3600 // 60:02d}:{el % 60:02d}")
             else:
                 self.dot.create_oval(3, 3, 11, 11, fill=mc(GREEN if self.connected else MUTED), outline="")
+                post = getattr(self, "_post", None)
+                want = post or "Hazır"
+                if self.lbl_state.cget("text") != want:
+                    self.lbl_state.configure(text=want)
             if self.empty.winfo_ismapped():
                 self._draw_radar(now)
+            self._tick_heroes(now)
         except tk.TclError:
             return
         self.after(40, self._tick)
+
+    def _tick_heroes(self, now):
+        live = self.cfg.get("source") if self.running else None
+        post = getattr(self, "_post", None)
+        for mode, h in self.heroes.items():
+            active = live == mode
+            if self.page == self.MODE_PAGE[mode]:
+                self._draw_mode_icon(h["cv"], h["icon"], active, now)
+            if active:
+                txt = "● " + self.lbl_state.cget("text")
+            elif post and mode == "Mikrofon":
+                txt = post
+            elif not self.connected:
+                txt = "Telefon bağlı değil"
+            elif self.v_source.get() == mode:
+                txt = "Hazır — alttan Başlat'a bas"
+            else:
+                txt = "Hazır"
+            if h["text"] != txt:
+                h["st"].configure(text=txt, text_color=RED if active else TEXT)
+                h["text"] = txt
+            need = not self.connected and not self.running
+            if h["btn_on"] != need:
+                if need:
+                    h["btn"].grid(row=0, column=2, rowspan=2, padx=18)
+                else:
+                    h["btn"].grid_forget()
+                h["btn_on"] = need
 
     def _draw_radar(self, now):
         c = self.radar
@@ -1890,8 +2056,8 @@ class App(ctk.CTk):
             "record": self.v_record.get(), "record_format": self.v_rec_fmt.get(), "preview": self.v_preview.get(),
             "record_dir": self.e_recdir.get().strip() or default_video_dir(),
             "v4l2": self.v_v4l2.get(),
-            "mic_type": self.v_mic_type.get(), "mic_format": self.v_mic_fmt.get(),
-            "mic_bitrate": self.v_mic_br.get(), "mic_listen": self.v_mic_listen.get(),
+            "mic_profile": self.v_mic_profile.get(), "mic_nr": self.v_mic_nr.get(),
+            "mic_format": self.v_mic_fmt.get(), "mic_listen": self.v_mic_listen.get(),
             "v4l2_dev": (self.e_v4l2.get().strip() if self.e_v4l2 else self.cfg.get("v4l2_dev")) or "/dev/video10",
         })
         save_cfg(self.cfg)
@@ -1908,19 +2074,19 @@ class App(ctk.CTk):
     def _build_mic_cmd(self, level):
         """Sadece ses: telefon mikrofonu. level 1 = seçilen mikrofon ayarı, 2 = yedek (normal mikrofon)."""
         c = self.cfg
-        src = self.MIC_TYPES.get(c["mic_type"], "mic") if level <= 1 else "mic"
-        fmt = c["mic_format"] if c["mic_format"] in self.MIC_FORMATS else "m4a"
-        codec = self.MIC_FORMATS[fmt][0]
+        prof = ys.PROFILES.get(c["mic_profile"], ys.PROFILES["Doğal"])
+        src = prof["src"] if level <= 1 else "mic"
         cmd = [find_tool("scrcpy"), "--serial", c["device"], "--no-video", "--no-control",
-               f"--audio-source={src}", f"--audio-codec={codec}", "--require-audio"]
-        if codec in ("aac", "opus"):
-            cmd.append(f"--audio-bit-rate={c['mic_bitrate']}K")
-        if not c["mic_listen"]:
-            cmd.append("--no-audio-playback")
+               f"--audio-source={src}", "--require-audio"]
         self.current_record = None
         if c["record"]:
-            self.current_record = self._record_path("Mikrofon", fmt)
-            cmd += ["--record", self.current_record]
+            # kayıpsız ham kayıt; durdurunca profile göre iyileştirilip seçilen biçime çevrilir
+            self.current_record = self._record_path("Mikrofon", "ham.wav")
+            cmd += ["--audio-codec=raw", "--record", self.current_record]
+        else:
+            cmd += ["--audio-codec=opus", "--audio-bit-rate=128K"]
+        if not c["mic_listen"]:
+            cmd.append("--no-audio-playback")
         return cmd
 
     def _windowless(self):
@@ -2075,17 +2241,12 @@ class App(ctk.CTk):
             t0 = time.time()
             audio_err = False
             try:
-                popen_kw = dict(creationflags=NO_WINDOW)
-                self._proc_console = False
-                if IS_WIN and self._windowless():
-                    si = subprocess.STARTUPINFO()
-                    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-                    si.wShowWindow = 0   # SW_HIDE: konsol gizli
-                    popen_kw = dict(creationflags=subprocess.CREATE_NEW_CONSOLE, startupinfo=si)
-                    self._proc_console = True
+                if adb:
+                    # adb sunucusunu biz açalım: scrcpy'ye bağlı olmasın, scrcpy kapanınca kapanmasın
+                    run([adb, "start-server"], 20)
                 self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                              text=True, encoding="utf-8", errors="replace", env=tool_env(),
-                                             cwd=os.path.dirname(cmd[0]), **popen_kw)
+                                             cwd=os.path.dirname(cmd[0]), creationflags=NO_WINDOW)
                 for line in self.proc.stdout:
                     self.log(line)
                     low = line.lower()
@@ -2110,9 +2271,9 @@ class App(ctk.CTk):
             if rcode == 0:
                 break  # kullanıcı scrcpy penceresini kapattı
             if audio_err and self.cfg["source"] == "Mikrofon" and time.time() - t0 < 20:
-                if level == 1 and self.cfg["mic_type"] != "Normal":
+                if level == 1 and ys.PROFILES.get(self.cfg["mic_profile"], {}).get("src", "mic") != "mic":
                     level = 2
-                    msg = f"Telefon '{self.cfg['mic_type']}' mikrofon ayarını desteklemiyor → Normal mikrofon"
+                    msg = f"Telefon '{self.cfg['mic_profile']}' için gereken mikrofon ayarını desteklemiyor → normal mikrofon"
                     self.log(msg)
                     self.ui(self.toast, msg, "warn")
                     continue
@@ -2141,35 +2302,71 @@ class App(ctk.CTk):
                 if self.user_stopped:
                     break
                 time.sleep(0.1)
+        code = self.proc.returncode if self.proc else None
         self.proc = None
         self.current_record = None
         self.ui(self._set_running, False)
-        self.log("Yansıtma durdu.")
+        self.log(f"Yansıtma durdu (scrcpy çıkış kodu: {code}).")
+        self._ensure_connected(adb, self.cfg.get("device", ""))
         if saved:
+            saved = [self._finish_mic_record(f) if f.endswith(".ham.wav") else f for f in saved]
             for f in saved:
                 self.log(f"Kayıt kaydedildi: {f}")
             last = saved[-1]
             msg = (f"Kayıt kaydedildi: {os.path.basename(last)}" if len(saved) == 1
                    else f"{len(saved)} kayıt dosyası kaydedildi")
-            self.ui(lambda: (self.sfx.play("success"), self.toast(msg + " — Klasörü aç: Kamera & Mikrofon", "ok")))
+            self.ui(lambda: (self.sfx.play("success"), self.toast(msg + " — Ayarlar → Kayıt → Klasörü aç", "ok")))
 
-    @staticmethod
-    def _win_ctrl_c(pid):
-        """Pencere açmayan scrcpy'ye (Windows) gizli konsolu üzerinden Ctrl+C gönder."""
+    def _ensure_connected(self, adb, serial):
+        """Durdurduktan sonra telefon listeden düştüyse (kablosuz) kendiliğinden yeniden bağlan."""
+        if not adb or not serial:
+            return
+        time.sleep(0.8)
+        rc, out = run([adb, "devices"], 10)
+        if re.search(rf"^{re.escape(serial)}\s+device\b", out, re.M):
+            self.log("Telefon bağlı kalmaya devam ediyor.")
+            return
+        self.log(f"Telefon listeden düştü, yeniden bağlanılıyor: {serial}")
+        if ":" in serial:
+            run([adb, "start-server"], 20)
+            rc, out = run([adb, "connect", serial], 20)
+            self.log(out)
+            ok = "connected to" in out.lower() and "failed" not in out.lower()
+        else:
+            run([adb, "start-server"], 20)
+            rc, out = run([adb, "devices"], 10)
+            ok = serial in out
+        if ok:
+            self.log("Yeniden bağlandı.")
+            self._refresh_devices(adb)
+        else:
+            self.ui(self.toast, "Telefon bağlantısı koptu — Bağlantı sayfasından tekrar bağlan", "warn")
+
+    def _finish_mic_record(self, raw):
+        """Ham mikrofon kaydını profile göre iyileştir ve seçilen biçimde kaydet."""
+        c = self.cfg
+        fmt = c["mic_format"] if c["mic_format"] in self.MIC_FORMATS else "mp3"
+        dst = raw[:-len(".ham.wav")] + "." + fmt
+        prof = c["mic_profile"]
+        nr = None if c["mic_nr"] == "Otomatik" else c["mic_nr"]
+        self.log(f"Kayıt iyileştiriliyor: profil '{prof}', gürültü temizleme {nr or 'otomatik'} → {fmt}")
+        self._post = "İyileştiriliyor  %0"
         try:
-            import ctypes
-            k = ctypes.windll.kernel32
-            k.FreeConsole()
-            if not k.AttachConsole(pid):
-                return False
-            k.SetConsoleCtrlHandler(None, True)       # Ctrl+C bizi kapatmasın
-            ok = k.GenerateConsoleCtrlEvent(0, 0)     # CTRL_C_EVENT → o konsoldaki süreçler
-            time.sleep(0.3)
-            k.FreeConsole()
-            threading.Timer(1.5, lambda: k.SetConsoleCtrlHandler(None, False)).start()
-            return bool(ok)
-        except Exception:
-            return False
+            ys.repair_wav(raw)          # zorla kapanmışsa wav başlığını onar
+            ys.process_file(raw, dst, fmt, prof, nr,
+                            progress=lambda x: setattr(self, "_post", f"İyileştiriliyor  %{int(x * 100)}"))
+            os.remove(raw)
+            return dst
+        except Exception as e:
+            self.log(f"İyileştirme yapılamadı ({e}); ham kayıt korunuyor.")
+            fallback = raw[:-len(".ham.wav")] + ".wav"
+            try:
+                os.replace(raw, fallback)
+                return fallback
+            except OSError:
+                return raw
+        finally:
+            self._post = None
 
     def _graceful_stop(self, proc, wait=True):
         """scrcpy'yi kibarca kapat ki kayıt dosyası (mp4) düzgün sonlansın; olmazsa zorla kapat."""
@@ -2178,15 +2375,22 @@ class App(ctk.CTk):
         try:
             if IS_WIN:
                 import ctypes
-                hwnd = ctypes.windll.user32.FindWindowW(None, self.cfg["window_title"])
-                if hwnd and not getattr(self, "_proc_console", False):
+                hwnd = ctypes.windll.user32.FindWindowW(None, self.cfg["window_title"]) \
+                    if not self._windowless() else 0
+                if hwnd:
+                    self.log("Durduruluyor: scrcpy penceresi kapatılıyor.")
                     ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)   # WM_CLOSE
-                elif not (getattr(self, "_proc_console", False) and self._win_ctrl_c(proc.pid)):
+                else:
+                    # Pencere yok (mikrofon / önizlemesiz kayıt). Sadece scrcpy kapatılır; adb sunucusu ve
+                    # telefon bağlantısı etkilenmez. Bu kayıtlar ham wav / mkv olduğu için bozulmaz.
+                    self.log("Durduruluyor: scrcpy sonlandırılıyor (pencere yok).")
                     proc.terminate()
             else:
                 import signal
+                self.log("Durduruluyor: scrcpy'ye kapat sinyali gönderildi.")
                 proc.send_signal(signal.SIGINT)
-        except Exception:
+        except Exception as e:
+            self.log(f"Durdurma hatası ({e}), scrcpy zorla kapatılıyor.")
             proc.terminate()
 
         def waiter():

@@ -53,6 +53,7 @@ else
         paket_kur python3 python3-venv python
     fi
     install -m644 "$SRC/yansit.py" "$INST/yansit.py"
+    install -m644 "$SRC/yansit_ses.py" "$INST/yansit_ses.py"
     mkdir -p "$INST/assets"
     install -m644 "$SRC/assets/yansit.png" "$INST/assets/yansit.png"
     renk "Python ortamı hazırlanıyor ($VENV)..."

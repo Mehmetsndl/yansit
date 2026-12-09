@@ -6,8 +6,30 @@ sürüm numaraları [Anlamsal Sürümleme](https://semver.org/lang/tr/) kurallar
 
 ## [Yayınlanmamış]
 
-## [3.3.1] - 2026-12-09
+## [3.4.0] - 2026-12-09
+### Değişti
+- **Yeni, sade tasarım.** Sol menüde üç büyük mod var: **Ekran, Kamera, Mikrofon**. Birine tıklayınca o mod seçilir
+  ve sadece o modun ayarları ekrana gelir. Bağlantı, Ayarlar ve Günlük altta.
+  - Her mod sayfasında durum kartı: büyük simge, canlı/kayıt süresi; telefon bağlı değilse "Telefon bağla" butonu.
+  - Seçenekler açıklamalı kutucuklarla seçiliyor; gelişmiş ayarlar (bit hızı, kodek, kayıt klasörü,
+    pencere, sanal webcam) **Ayarlar** sayfasında.
+  - Alt çubuk sadeleşti: cihaz, Kaydet, Başlat.
+
+### Eklendi
+- **Ses profilleri** (mikrofon): Gürültüsüz konuşma, Podcast, Video çekimi, Müzik, Doğal. Her profil telefonun uygun
+  mikrofon modunu seçer.
+- **Kayıtlarda ses iyileştirme:** kayıt bitince arka plan gürültüsü temizlenir (spektral kapı), uğultu/rüzgâr kesilir,
+  profile göre ton ayarı (EQ), seviye dengeleme ve standart yüksekliğe getirme yapılır. Temizleme gücü seçilebilir
+  (Otomatik, Kapalı, Hafif, Orta, Güçlü). 1 saatlik kayıt yaklaşık yarım dakikada işlenir.
+- Mikrofon kayıt biçimleri: **mp3**, wav, flac, opus (önceden m4a/opus/wav/flac).
+- Zorla kesilmiş ham kayıtların wav başlığı otomatik onarılır.
+- **"Dosyadan kur…"** butonu: elle indirilmiş scrcpy zip/tar.gz dosyasını seçip tek tıkla kurma.
+
 ### Düzeltildi
+- **Windows'ta mikrofon kaydını durdurunca telefon bağlantısı kopuyordu.** Penceresiz scrcpy'yi durdurmak için
+  gönderilen konsol Ctrl+C sinyali adb sunucusunu da kapatabiliyordu. Bu yöntem kaldırıldı; adb sunucusunu artık
+  uygulama kendisi başlatıyor ve durdurduktan sonra bağlantı koptuysa kendiliğinden yeniden bağlanıyor.
+  Durdurma adımları Günlük'e yazılıyor.
 - **"scrcpy indir" butonu çalışmıyordu.**
   - SSL sertifikası doğrulanamıyordu: Windows bazı kök sertifikaları ancak tarayıcı ihtiyaç duyunca indirir,
     Python ise sadece kayıtlı olanları görür; Linux paketi de Fedora'da sertifika klasörünü bulamıyordu.
@@ -20,9 +42,6 @@ sürüm numaraları [Anlamsal Sürümleme](https://semver.org/lang/tr/) kurallar
   - Güncellerken arka plandaki cihaz taraması adb'yi yeniden başlatıp dosyaları kilitleyebiliyordu:
     tarama kurulum boyunca duraklatılıyor, yeni sürüm önce geçici klasöre açılıp sonra yerine konuyor.
   - Hata olursa sebebi bildirimde anlaşılır şekilde gösteriliyor.
-
-### Eklendi
-- **"Dosyadan kur…"** butonu: elle indirilmiş scrcpy zip/tar.gz dosyasını seçip tek tıkla kurma.
 
 ## [3.3.0] - 2026-12-09
 ### Eklendi
@@ -114,8 +133,8 @@ sürüm numaraları [Anlamsal Sürümleme](https://semver.org/lang/tr/) kurallar
 - İlk sürüm: scrcpy tabanlı yansıtma, USB ve kablosuz hata ayıklama, OBS için hazır ayarlar,
   oyun sesi aktarımı, kopunca otomatik yeniden bağlanma.
 
-[Yayınlanmamış]: https://github.com/Mehmetsndl/yansit/compare/v3.3.1...HEAD
-[3.3.1]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.3.1
+[Yayınlanmamış]: https://github.com/Mehmetsndl/yansit/compare/v3.4.0...HEAD
+[3.4.0]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.4.0
 [3.3.0]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.3.0
 [3.2.0]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.2.0
 [3.1.0]: https://github.com/Mehmetsndl/yansit/releases/tag/v3.1.0

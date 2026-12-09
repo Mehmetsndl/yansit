@@ -39,3 +39,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
         run: python tests/indirme_testi.py
+      - name: Ses iyileştirme testi
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tests/ses_testi.py

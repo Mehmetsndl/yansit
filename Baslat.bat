@@ -8,5 +8,5 @@ if errorlevel 1 (
   pause
   exit /b
 )
-python -c "import customtkinter, segno" 2>nul || python -m pip install --quiet -r requirements.txt
+python -c "import customtkinter, segno, numpy, soundfile, certifi" 2>nul || python -m pip install --quiet -r requirements.txt
 start "" pythonw yansit.py

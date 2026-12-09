@@ -12,7 +12,7 @@ Arkadaşına ekran göstermek, PC'den telefonu kullanmak ya da OBS ile oyun yay�
 
 ### [⬇ İndir — Windows & Linux](https://github.com/Mehmetsndl/yansit/releases/latest)
 
-<img src="docs/baglanti-koyu.png" width="760" alt="Yansıt koyu tema">
+<img src="docs/ekran-koyu.png" width="760" alt="Yansıt">
 
 </div>
 
@@ -24,7 +24,8 @@ Arkadaşına ekran göstermek, PC'den telefonu kullanmak ya da OBS ile oyun yay�
 - **USB desteği:** Kabloyla bağlanabilir, eski telefonlarda tek tıkla kablosuza geçebilirsin.
 - **Ses aktarımı:** Telefonun sesi PC'den çıkar. Android sürümüne göre en uygun yöntem seçilir; bir yöntem çalışmazsa sıradakine geçilir.
 - **Telefon kamerası:** Arka, ön ya da harici kamerayı monitörde canlı izle; 4K'ya kadar çözünürlük, 120 FPS'e kadar kare hızı, fener ve mikrofon sesi desteklenir (Android 12+).
-- **Telefon mikrofonu:** Görüntü olmadan sadece ses; telefonu bilgisayarın mikrofonu gibi kullan. Konuşma modu (yankı önleme), ham ses ve m4a/opus/wav/flac kayıt seçenekleri var (Android 11+).
+- **Telefon mikrofonu:** Görüntü olmadan sadece ses; telefonu bilgisayarın mikrofonu gibi kullan (Android 11+).
+- **Ses profilleri ve gürültü temizleme:** *Gürültüsüz konuşma, Podcast, Video çekimi, Müzik, Doğal.* Kayıtlarda arka plan gürültüsü ve uğultu temizlenir, ses tonu (EQ) ve seviyesi dengelenir; mp3/wav/flac/opus olarak kaydedilir.
 - **Video kaydı:** Ekranı ya da kamerayı tek anahtarla mp4/mkv olarak kaydet. Kaydederken görüntüyü monitörde izleyebilir ya da pencere açmadan arka planda kaydedebilirsin.
 - **Sanal webcam (Linux):** Telefon kamerasını OBS, Zoom veya Discord'da webcam olarak kullanabilirsin.
 - **PC'den kontrol:** Fare ve klavyeyle telefonu kullanabilir, panoyu paylaşabilir, dosyayı pencereye sürükleyip telefona atabilirsin.
@@ -34,11 +35,11 @@ Arkadaşına ekran göstermek, PC'den telefonu kullanmak ya da OBS ile oyun yay�
 - **Güncelleme bildirimi:** Yeni sürüm çıkınca uygulama haber verir.
 
 <table><tr>
-<td><img src="docs/kamera-koyu.png" alt="Kamera ve kayıt"></td>
-<td><img src="docs/baglanti-acik.png" alt="Açık tema"></td>
+<td><img src="docs/mikrofon-koyu.png" alt="Mikrofon kaydı"></td>
+<td><img src="docs/kamera-acik.png" alt="Kamera (açık tema)"></td>
 </tr><tr>
+<td><img src="docs/baglanti-acik.png" alt="Bağlantı"></td>
 <td><img src="docs/ayarlar-koyu.png" alt="Ayarlar"></td>
-<td><img src="docs/mikrofon-koyu.png" alt="Telefon mikrofonu"></td>
 </tr></table>
 
 ## Kurulum
@@ -100,17 +101,16 @@ Windows'ta `Baslat.bat` aynı işi yapar. Kendi exe'ni oluşturmak için `ExeYap
 
 **Kablolu:** Kabloyu tak, telefonda **izin ver**'e bas, alttan cihazı seç, **Başlat**'a bas.
 
-### Kamera, mikrofon ve kayıt
-1. Sağ üstteki **Kaynak** seçicisinden **Kamera**'yı seç. Kamera, çözünürlük ve FPS ayarları **Kamera & Mikrofon** sayfasında.
-2. Kaydetmek için alt çubuktaki **Kaydet** anahtarını aç ve **Başlat**'a bas. Görüntü monitörde açılır, aynı anda kaydedilir.
-3. **Durdur**'a bastığında dosya düzgünce kapatılır ve kayıt klasörüne (varsayılan: *Videolar/Yansıt*) kaydedilir. Klasörü **Kamera & Mikrofon → Klasörü aç** ile açabilirsin.
+### Ekran, Kamera, Mikrofon
+Sol menüden ne paylaşacağını seç: **Ekran**, **Kamera** ya da **Mikrofon**. Seçtiğin modun ayarları ekrana gelir; alttan **Başlat**'a bas. Kaydetmek için alttaki **Kaydet** anahtarını aç. **Durdur**'a basınca dosya kayıt klasörüne (varsayılan: *Videolar/Yansıt*) kaydedilir. Klasörü **Ayarlar → Kayıt → Klasörü aç** ile açabilirsin.
 
-**Sadece mikrofon:** Kaynak olarak **Mikrofon**'u seç. Görüntü gelmez, telefonun mikrofonu bilgisayara aktarılır.
-- **Ses kaydı için:** **Kaydet**'i aç; dosya m4a, opus, wav ya da flac olarak kaydedilir. Yankı istemiyorsan **Bilgisayardan dinle**'yi kapat.
-- **OBS/Discord'da mikrofon olarak kullanmak için:** **Bilgisayardan dinle** açık kalmalı. OBS'de **Uygulama Ses Yakalama → scrcpy** kaynağını ekle.
-- **Mikrofon ayarı:** Konuşma ve podcast için **Konuşma** (yankı önleme + otomatik ses seviyesi), sonradan düzenleyeceğin kayıtlar için **Ham** seç.
-
-Kayıt ekran yansıtmada da çalışır: Kaynak **Ekran**'dayken **Kaydet**'i açarsan oyun ya da ekran kaydı alırsın.
+- **Kamera:** Arka, ön ya da harici kamerayı, kaliteyi (720p–4K) ve akıcılığı (30/60/120) seç. Mikrofon sesi ve fener isteğe bağlı (Android 12+).
+- **Mikrofon:** Görüntü gelmez, sadece telefonun mikrofonu bilgisayara aktarılır (Android 11+).
+  - **Ses profili** seç: *Gürültüsüz konuşma* (toplantı, ders, sesli not), *Podcast* (sıcak ve net ses), *Video çekimi* (rüzgâr ve uğultu kesilir), *Müzik* (işlenmemiş doğal ses) ya da *Doğal* (hiç işlem yok).
+  - Kayıt bitince ses bilgisayarda iyileştirilir: arka plan gürültüsü temizlenir, ton ve seviye dengelenir. Temizleme gücünü (Kapalı → Güçlü) kendin de seçebilirsin.
+  - Canlı dinlerken (Discord, toplantı) telefonun kendi gürültü/yankı engellemesi kullanılır.
+  - Kayıt biçimi: mp3, wav, flac ya da opus. Yankı istemiyorsan **Sesi bilgisayardan dinle**'yi kapat.
+  - OBS'de kullanmak için: **Sesi bilgisayardan dinle** açık kalmalı, OBS'de **Uygulama Ses Yakalama → scrcpy** kaynağını ekle.
 
 <details><summary><b>Linux: kamerayı webcam olarak kullanma (v4l2loopback)</b></summary>
 
@@ -119,7 +119,7 @@ Fedora'da [RPM Fusion](https://rpmfusion.org/Configuration) etkinken bir kez:
 sudo dnf install akmod-v4l2loopback
 sudo modprobe v4l2loopback video_nr=10 card_label=Yansit exclusive_caps=1
 ```
-Ardından **Kamera & Mikrofon → Sanal webcam'e gönder**'i aç. OBS, Zoom ve Discord'da kamera olarak **Yansit**'i seç.
+Ardından **Ayarlar → Sanal webcam'e gönder**'i aç. OBS, Zoom ve Discord'da kamera olarak **Yansit**'i seç.
 </details>
 
 ### PC'den kontrol kısayolları
